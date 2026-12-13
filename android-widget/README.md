@@ -1,0 +1,2 @@
+# DAYFLOW Widget
+Native resizable Android home screen widget. Uses public Berlin weather and existing public news endpoint. Local clock, cached last available readings, manual refresh and browser link. No account data, health data or photos are accessed. Personal meal plan and photos need a separately authorized sync design. Build: Gradle 8.9, JDK 17, Android SDK 35, :app:assembleDebug. Debug signing only; not a production release. Android launcher controls placement and update scheduling.
