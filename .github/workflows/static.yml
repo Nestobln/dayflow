@@ -39,6 +39,21 @@ jobs:
           # Upload entire repository
           path: '.'
           name: github-pages-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Verify artifact availability
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_NAME: github-pages-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          for i in $(seq 1 12); do
+            if gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" --jq '.artifacts[] | select(.name == env.ARTIFACT_NAME and .expired == false) | .id' | grep -q '[0-9]'; then
+              echo "Pages artifact visible in API"
+              sleep 15
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "Pages artifact not visible in API"
+          exit 1
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v5
