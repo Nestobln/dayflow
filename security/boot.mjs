@@ -3,15 +3,17 @@ import {readLegacyFiles,legacyLocalSnapshot,migrateLegacy,removeVerifiedLegacy,e
 import {exportProfile,inspectArchive,restoreProfile} from './archive.mjs';
 import {projectUrl,publishableKey,appScripts} from './boot-config.mjs';
 import {makeAuthStorage,legacyAuthSnapshot,removeLegacyAuthSnapshot} from './auth-storage.mjs';
-const E=id=>document.getElementById(id),gate=E('df43Gate'),status=t=>E('df43GateStatus').textContent=t;
+const E=id=>document.getElementById(id),gate=E('df43Gate');
+function status(t,error=false){const el=E('df43GateStatus');el.textContent=t||'Entsperrung nicht abgeschlossen. Bitte erneut versuchen.';el.dataset.error=error?'true':'false';if(error)el.scrollIntoView({block:'nearest',behavior:'smooth'})}
+function errorMessage(e){if(e?.name==='OperationError')return 'Die Tresor-Passphrase stimmt nicht oder der verschlüsselte Datensatz ist beschädigt. Bitte die ursprüngliche Passphrase exakt eingeben. Keine Daten löschen.';if(e?.name==='QuotaExceededError')return 'Nicht genügend lokaler Speicher. Die Originaldaten bleiben erhalten. Bitte keine DAYFLOW-Browserdaten löschen.';if(e?.name==='InvalidStateError'||e?.name==='TransactionInactiveError')return 'Der lokale Speicher ist vorübergehend nicht verfügbar. Bitte DAYFLOW neu laden.';return typeof e?.message==='string'&&e.message.trim()?e.message:'Entsperrung fehlgeschlagen ('+(e?.name||'unbekannter Fehler')+'). Die Originaldaten wurden nicht gelöscht.'}
 const nativeStorage=window.localStorage;
 let repo,client,session=null,activeOwner=null,vault=null,storage=null,files=null,started=false,locking=false,busy=false,mfaFactor=null,recovery=false,migrationChoice=null,lastActivity=Date.now(),authReady=false;
-let leaseRelease,cloudAuth,evenAuth,pendingAuthOwner=null,authOwner=null;
+let leaseRelease,cloudAuth,evenAuth,pendingAuthOwner=null,authOwner=null,appScriptsStarted=false,startupFailed=false;
 const cloudKey='sb-'+new URL(projectUrl).hostname.split('.')[0]+'-auth-token';
 const legacyCloud=legacyAuthSnapshot(nativeStorage,cloudKey),legacyEven=legacyAuthSnapshot(nativeStorage,'df:even-auth');
 function showGate(){document.body.classList.add('df43-locked');gate.hidden=false;for(const d of document.querySelectorAll('dialog[open]'))d.close();window.speechSynthesis?.cancel();for(const m of document.querySelectorAll('video,audio'))try{m.pause()}catch{}}
-function setBusy(value){busy=value;for(const b of gate.querySelectorAll('button'))b.disabled=value}
-async function run(fn){if(busy)return;setBusy(true);try{await fn()}catch(e){status(e instanceof Error?e.message:'Aktion fehlgeschlagen. Daten bleiben erhalten.')}finally{setBusy(false)}}
+function setBusy(value){busy=value;for(const b of gate.querySelectorAll('button'))b.disabled=value;if(!value&&startupFailed){E('df43Unlock').disabled=true;E('df43Device').disabled=true;E('df43Reload').hidden=false;}}
+async function run(fn){if(busy)return;setBusy(true);try{await fn()}catch(e){if(appScriptsStarted&&!started){startupFailed=true;E('df43Reload').hidden=false;}status(errorMessage(e),true)}finally{setBusy(false)}}
 async function lease(){if(!navigator.locks)throw Error('Dieser Browser unterstützt keine sichere Mehrfenster-Sperre. Bitte einen aktuellen Browser verwenden.');let resolve;const acquired=new Promise(r=>resolve=r);navigator.locks.request('dayflow-v43-vault-workspace',{ifAvailable:true},async lock=>{resolve(!!lock);if(lock)await new Promise(r=>leaseRelease=r)}).catch(()=>resolve(false));if(!await acquired)throw Error('DAYFLOW ist in einem anderen Fenster geöffnet. Bitte dort schließen und neu laden.')}
 function check(r){if(r.error)throw r.error;return r.data}
 function chooseOwner(){return session?.user?.id||E('df43Profile').value}
@@ -21,7 +23,7 @@ async function updateGate(){
   const local=document.createElement('option');local.value=prev.startsWith('offline-')&&!owners.includes(prev)?prev:'offline-'+crypto.randomUUID();local.textContent='Neues lokales Profil';select.append(local);
   if(owners.includes(prev)||prev===local.value)select.value=prev;
   E('df43Account').textContent=session?'Angemeldet: '+(session.user.email||'DAYFLOW-Konto'):'Offline / ohne Cloud-Anmeldung';
-  E('df43Profile').hidden=!!session;E('df43CloudForm').hidden=!!session;E('df43CloudLogout').hidden=!session;
+  E('df43ProfileLabel').hidden=!!session;E('df43Profile').hidden=!!session;E('df43CloudForm').hidden=!!session;E('df43CloudLogout').hidden=!session;
   const owner=chooseOwner(),p=await repo.get('profiles',owner);
   E('df43PassConfirm').hidden=!!p;E('df43Claim').hidden=!!p&&p.migration==='ready';
   E('df43Device').hidden=!p?.device;E('df43Unlock').textContent=p?'Tresor entsperren':'Verschlüsseltes Profil erstellen';
@@ -42,7 +44,7 @@ async function readSession(paint=true){
   authReady=true;if(paint&&!migrationChoice)await updateGate();
 }
 function passphrase(){const p=E('df43Pass').value;if(p.length<12)throw Error('Tresor-Passphrase muss mindestens 12 Zeichen enthalten.');return p}
-function clearPass(){E('df43Pass').value='';E('df43PassConfirm').value='';E('df43DevicePass').value=''}
+function clearPass(){E('df43Pass').value='';E('df43PassConfirm').value='';E('df43DevicePass').value='';E('df43ShowPass').checked=false;E('df43Pass').type='password';E('df43PassConfirm').type='password'}
 async function migrate(owner,key,p){
   vault=encryptedRecords(repo,owner,key);
   let profile=await repo.get('profiles',owner);
@@ -93,6 +95,7 @@ async function startApp(owner){
   window.dayflowStorage=storage;window.dayflowFiles=files;window.dayflowBootClient=client;window.dayflowVaultOwner=owner;
   window.dayflowFlushReload=lock;
   window.dayflowLock=lock;window.dayflowSwitchAccount=lock;
+  status('Tresor entsperrt. DAYFLOW wird geladen …');appScriptsStarted=true;
   let startupError=null;const capture=e=>{if(typeof e.filename==='string'&&/\/app-\d+\.js(?:$|\?)/.test(e.filename))startupError=e.error||Error(e.message||'App-Start fehlgeschlagen')};window.addEventListener('error',capture);try{for(const entry of appScripts){await new Promise((ok,fail)=>{const s=document.createElement('script');s.src=entry.path;s.integrity=entry.integrity;s.crossOrigin='anonymous';s.async=false;s.onload=ok;s.onerror=()=>fail(Error('App-Datei konnte nicht geladen werden: '+entry.path));document.head.append(s)});if(startupError)throw startupError}}finally{window.removeEventListener('error',capture)}
   started=true;client.auth.startAutoRefresh();lastActivity=Date.now();gate.hidden=true;document.body.classList.remove('df43-locked');clearPass();
   E('df43LockNow').hidden=false;E('df43LockNow').onclick=()=>void lock();
@@ -110,7 +113,9 @@ async function lock(){
 async function downloadArchive(owner){
   const archive=await exportProfile(repo,owner,vault),url=URL.createObjectURL(archive),a=document.createElement('a');a.href=url;a.download='DAYFLOW-verschluesselt-'+new Date().toISOString().slice(0,10)+'.dfvault';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000)
 }
-E('df43UnlockForm').onsubmit=e=>{e.preventDefault();void run(async()=>{if(!authReady||mfaFactor||recovery)throw Error('Anmeldung zuerst abschließen.');const owner=chooseOwner(),p=passphrase(),profile=await repo.get('profiles',owner);if(!profile&&p!==E('df43PassConfirm').value)throw Error('Passphrasen stimmen nicht überein.');const key=profile?await unlockProfile(repo,owner,p):await createProfile(repo,owner,p);clearPass();await migrate(owner,key,p)})};
+E('df43UnlockForm').onsubmit=e=>{e.preventDefault();void run(async()=>{if(startupFailed)throw Error('Bitte DAYFLOW neu laden.');if(!authReady||mfaFactor||recovery)throw Error('Anmeldung zuerst abschließen.');const owner=chooseOwner(),p=passphrase(),profile=await repo.get('profiles',owner);if(!profile&&p!==E('df43PassConfirm').value)throw Error('Passphrasen stimmen nicht überein.');status(profile?'Passphrase wird geprüft …':'Verschlüsselter Tresor wird erstellt …');const key=profile?await unlockProfile(repo,owner,p):await createProfile(repo,owner,p);clearPass();status('Passphrase bestätigt. Daten werden geprüft …');await migrate(owner,key,p)})};
+E('df43ShowPass').onchange=()=>{const type=E('df43ShowPass').checked?'text':'password';E('df43Pass').type=type;E('df43PassConfirm').type=type};
+E('df43Reload').onclick=()=>location.reload();
 E('df43Device').onclick=()=>run(async()=>{if(!authReady||mfaFactor||recovery)throw Error('Anmeldung zuerst abschließen.');const owner=chooseOwner();await migrate(owner,await unlockDevice(repo,owner),'')});
 E('df43Profile').onchange=()=>{E('df43ClaimInput').checked=false;clearPass();void updateGate()};
 E('df43Backup').onclick=()=>run(async()=>{if(!migrationChoice)throw Error('Keine Migration');await downloadArchive(migrationChoice.owner);E('df43Cleanup').hidden=false;status('Verschlüsselte Datei erstellt. Prüfe, dass sie sicher gespeichert ist.')});
@@ -141,4 +146,4 @@ try{
     session=s;if(!started&&!migrationChoice)setTimeout(()=>{if(!busy)readSession().catch(e=>status(e.message))},0)
   });
   await readSession();status('Wähle dein Profil und entsperre es mit deiner Tresor-Passphrase.');
-}catch(e){status(e.message||'Sicherheitsstart fehlgeschlagen.');setBusy(true)}
+}catch(e){status(errorMessage(e),true);setBusy(true);E('df43Reload').hidden=false;E('df43Reload').disabled=false;}
