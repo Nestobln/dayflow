@@ -17,3 +17,10 @@ do $$ declare t text; begin
   execute format('insert into public.%I values (''00000000-0000-0000-0000-000000000001'',''fixture A''),(''00000000-0000-0000-0000-000000000002'',''fixture B'')',t);
  end loop;
 end $$;
+
+-- Synthetic Health schema columns for existing RPC contract.
+alter table public.dayflow_steps_devices add column token_hash text, add column expires_at timestamptz;
+update public.dayflow_steps_devices set token_hash='fixture-valid-hash',expires_at=now()+interval '1 day' where user_id='00000000-0000-0000-0000-000000000001';
+update public.dayflow_steps_devices set token_hash='fixture-expired-hash',expires_at=now()-interval '1 day' where user_id='00000000-0000-0000-0000-000000000002';
+alter table public.dayflow_steps_daily add column day date,add column steps integer,add column updated_at timestamptz,add unique(user_id,day);
+grant select,insert,update,delete on public.dayflow_steps_devices,public.dayflow_steps_daily to service_role;
