@@ -1,0 +1,2 @@
+# DAYFLOW Voice
+Independent Android launcher for the existing DAYFLOW web assistant. Assign it to Samsung Side button double press. Opens the HTTPS voice deep link in the existing browser/PWA handler; does not embed a WebView, store data, or request microphone permissions. Tap Sprechen in DAYFLOW to activate the microphone. Browser profile must be the same as the existing DAYFLOW installation; device verification required. Debug APK is a preview, not production signed.
