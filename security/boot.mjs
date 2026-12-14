@@ -4,7 +4,7 @@ import {exportProfile,inspectArchive,restoreProfile} from './archive.mjs';
 import {projectUrl,publishableKey,appScripts} from './boot-config.mjs';
 const E=id=>document.getElementById(id),gate=E('df43Gate'),status=t=>E('df43GateStatus').textContent=t;
 const nativeStorage=window.localStorage;
-let repo,client,session=null,activeOwner=null,vault=null,storage=null,files=null,started=false,locking=false,busy=false,mfaFactor=null,recovery=false,migrationChoice=null,lastActivity=Date.now();
+let repo,client,session=null,activeOwner=null,vault=null,storage=null,files=null,started=false,locking=false,busy=false,mfaFactor=null,recovery=false,migrationChoice=null,lastActivity=Date.now(),authReady=false;
 let leaseRelease;
 function showGate(){document.body.classList.add('df43-locked');gate.hidden=false;for(const d of document.querySelectorAll('dialog[open]'))d.close();window.speechSynthesis?.cancel();for(const m of document.querySelectorAll('video,audio'))try{m.pause()}catch{}}
 function setBusy(value){busy=value;for(const b of gate.querySelectorAll('button'))b.disabled=value}
@@ -25,7 +25,7 @@ async function updateGate(){
   E('df43Recovery').hidden=!recovery;E('df43UnlockForm').hidden=recovery||!!mfaFactor;E('df43MfaGate').hidden=!mfaFactor;
 }
 async function readSession(){
-  const r=await client.auth.getSession();session=r.data?.session||null;
+  authReady=false;const r=await client.auth.getSession();session=r.data?.session||null;
   mfaFactor=null;
   if(session&&!recovery&&navigator.onLine){
     const level=await client.auth.mfa.getAuthenticatorAssuranceLevel();
@@ -36,7 +36,7 @@ async function readSession(){
       if(!mfaFactor)throw Error('Zweiter Faktor erforderlich. Keine unterstützte Methode gefunden.');
     }
   }
-  await updateGate();
+  authReady=true;if(!migrationChoice)await updateGate();
 }
 function passphrase(){const p=E('df43Pass').value;if(p.length<12)throw Error('Tresor-Passphrase muss mindestens 12 Zeichen enthalten.');return p}
 function clearPass(){E('df43Pass').value='';E('df43PassConfirm').value='';E('df43DevicePass').value=''}
@@ -52,11 +52,14 @@ async function migrate(owner,key,p){
     const legacy=await readLegacyFiles();
     if(!claim&&(legacy.photos.length||legacy.tickets.length)&&!confirm('Vorhandene Fotos und Tickets nicht übernehmen? Die Originale bleiben erhalten.'))throw Error('Übernahme abgebrochen.');
     const report=await migrateLegacy({vault,storage:nativeStorage,owner,claimShared:claim,files:legacy,onProgress:(n,total)=>status('Verschlüsselt und geprüft: '+n+' von '+total)});
-    profile={...profile,migration:'ready'};await repo.put('profiles',owner,profile);
-    migrationChoice={owner,report};E('df43Migration').hidden=false;E('df43UnlockForm').hidden=true;E('df43MigrationInfo').textContent=report.verified+' Datensätze geprüft. Originale wurden noch nicht entfernt. Erstelle eine verschlüsselte Sicherungsdatei, bevor du die Originale entfernst.';status('Migration erfolgreich geprüft.');return;
+    profile={...profile,migration:'ready',migrationReviewed:false};await repo.put('profiles',owner,profile);
+    reviewMigration(owner,report);return;
   }
+  if(profile.migrationReviewed===false){const report=await vault.read('migration-report');if(report){reviewMigration(owner,report);return}}
   await startApp(owner);
 }
+function reviewMigration(owner,report){migrationChoice={owner,report};E('df43Migration').hidden=false;E('df43UnlockForm').hidden=true;E('df43CloudForm').hidden=true;E('df43CloudLogout').hidden=true;E('df43MigrationInfo').textContent=report.verified+' Datensätze geprüft. Originale wurden noch nicht entfernt. Erstelle eine verschlüsselte Sicherungsdatei, bevor du die Originale entfernst.';status('Migration erfolgreich geprüft.');}
+async function finishMigration(owner){const p=await repo.get('profiles',owner);await repo.put('profiles',owner,{...p,migrationReviewed:true});migrationChoice=null;await startApp(owner)}
 async function startApp(owner){
   if(started||!vault)throw Error('Profil nicht verfügbar');
   if(session?.user?.id&&session.user.id!==owner)throw Error('Cloud-Konto und Tresor stimmen nicht überein.');
@@ -67,11 +70,9 @@ async function startApp(owner){
   storage=memoryStorage(vault,initial,(n,e)=>{storagePending=n;storageError=e;showPending()});
   files=encryptedFiles(vault,(n,e)=>{filePending=n;fileError=e;showPending()});
   window.dayflowStorage=storage;window.dayflowFiles=files;window.dayflowBootClient=client;window.dayflowVaultOwner=owner;
-  window.dayflowFlushReload=async()=>{await storage.flush();await files.flush();showGate();location.reload()};
+  window.dayflowFlushReload=lock;
   window.dayflowLock=lock;window.dayflowSwitchAccount=lock;
-  for(const path of appScripts){
-    await new Promise((ok,fail)=>{const s=document.createElement('script');s.src=path;s.async=false;s.onload=ok;s.onerror=()=>fail(Error('App-Datei konnte nicht geladen werden: '+path));document.head.append(s)});
-  }
+  let startupError=null;const capture=e=>{if(typeof e.filename==='string'&&/\/app-\d+\.js(?:$|\?)/.test(e.filename))startupError=e.error||Error(e.message||'App-Start fehlgeschlagen')};window.addEventListener('error',capture);try{for(const entry of appScripts){await new Promise((ok,fail)=>{const s=document.createElement('script');s.src=entry.path;s.integrity=entry.integrity;s.crossOrigin='anonymous';s.async=false;s.onload=ok;s.onerror=()=>fail(Error('App-Datei konnte nicht geladen werden: '+entry.path));document.head.append(s)});if(startupError)throw startupError}}finally{window.removeEventListener('error',capture)}
   started=true;lastActivity=Date.now();gate.hidden=true;document.body.classList.remove('df43-locked');clearPass();
   E('df43LockNow').hidden=false;E('df43LockNow').onclick=()=>void lock();
   E('df43VaultSettings').hidden=false;E('df43VaultSettings').onclick=()=>{E('df43VaultDialog').showModal()};
@@ -88,12 +89,12 @@ async function lock(){
 async function downloadArchive(owner){
   const archive=await exportProfile(repo,owner),url=URL.createObjectURL(archive),a=document.createElement('a');a.href=url;a.download='DAYFLOW-verschluesselt-'+new Date().toISOString().slice(0,10)+'.dfvault';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000)
 }
-E('df43UnlockForm').onsubmit=e=>{e.preventDefault();void run(async()=>{if(mfaFactor||recovery)throw Error('Anmeldung zuerst abschließen.');const owner=chooseOwner(),p=passphrase(),profile=await repo.get('profiles',owner);if(!profile&&p!==E('df43PassConfirm').value)throw Error('Passphrasen stimmen nicht überein.');const key=profile?await unlockProfile(repo,owner,p):await createProfile(repo,owner,p);clearPass();await migrate(owner,key,p)})};
-E('df43Device').onclick=()=>run(async()=>{const owner=chooseOwner();await migrate(owner,await unlockDevice(repo,owner),'')});
+E('df43UnlockForm').onsubmit=e=>{e.preventDefault();void run(async()=>{if(!authReady||mfaFactor||recovery)throw Error('Anmeldung zuerst abschließen.');const owner=chooseOwner(),p=passphrase(),profile=await repo.get('profiles',owner);if(!profile&&p!==E('df43PassConfirm').value)throw Error('Passphrasen stimmen nicht überein.');const key=profile?await unlockProfile(repo,owner,p):await createProfile(repo,owner,p);clearPass();await migrate(owner,key,p)})};
+E('df43Device').onclick=()=>run(async()=>{if(!authReady||mfaFactor||recovery)throw Error('Anmeldung zuerst abschließen.');const owner=chooseOwner();await migrate(owner,await unlockDevice(repo,owner),'')});
 E('df43Profile').onchange=()=>void updateGate();
 E('df43Backup').onclick=()=>run(async()=>{if(!migrationChoice)throw Error('Keine Migration');await downloadArchive(migrationChoice.owner);E('df43Cleanup').hidden=false;status('Verschlüsselte Datei erstellt. Prüfe, dass sie sicher gespeichert ist.')});
-E('df43Cleanup').onclick=()=>run(async()=>{if(!migrationChoice||!confirm('Sind die verschlüsselte Sicherung und deine Passphrase sicher gespeichert und alle anderen DAYFLOW-Fenster geschlossen? Erst dann werden die überprüften alten Klartextkopien entfernt.'))return;await removeVerifiedLegacy({vault,storage:nativeStorage,owner:migrationChoice.owner});E('df43Cleanup').hidden=true;status('Überprüfte alte Klartextkopien entfernt.');await startApp(migrationChoice.owner)});
-E('df43Keep').onclick=()=>run(async()=>{if(!migrationChoice)return;if(!confirm('Die ursprünglichen Klartextdaten bleiben auf dem Gerät. Der vollständige lokale Datenschutz ist dann noch nicht erreicht. Trotzdem fortfahren?'))return;await startApp(migrationChoice.owner)});
+E('df43Cleanup').onclick=()=>run(async()=>{if(!migrationChoice||!confirm('Sind die verschlüsselte Sicherung und deine Passphrase sicher gespeichert und alle anderen DAYFLOW-Fenster geschlossen? Erst dann werden die überprüften alten Klartextkopien entfernt.'))return;await removeVerifiedLegacy({vault,storage:nativeStorage,owner:migrationChoice.owner});E('df43Cleanup').hidden=true;status('Überprüfte alte Klartextkopien entfernt.');await finishMigration(migrationChoice.owner)});
+E('df43Keep').onclick=()=>run(async()=>{if(!migrationChoice)return;if(!confirm('Die ursprünglichen Klartextdaten bleiben auf dem Gerät. Der vollständige lokale Datenschutz ist dann noch nicht erreicht. Trotzdem fortfahren?'))return;await finishMigration(migrationChoice.owner)});
 E('df43Restore').onchange=e=>void run(async()=>{const f=e.target.files?.[0];if(!f)return;const p=passphrase(),info=await inspectArchive(f);if(session&&session.user.id!==info.owner)throw Error('Sicherung gehört zu einem anderen Konto.');await restoreProfile(repo,f,p,info.owner);clearPass();status('Verschlüsselte Sicherung wiederhergestellt. Profil auswählen und entsperren.');await updateGate();if(!session)E('df43Profile').value=info.owner});
 E('df43CloudForm').onsubmit=e=>{e.preventDefault();void run(async()=>{const email=E('df43Email').value.trim(),password=E('df43CloudPass').value;E('df43CloudPass').value='';check(await client.auth.signInWithPassword({email,password}));await readSession();status(mfaFactor?'Bitte zweiten Faktor bestätigen.':'Cloud-Konto verbunden. Jetzt Tresor entsperren.')})};
 E('df43CloudRegister').onclick=()=>run(async()=>{const email=E('df43Email').value.trim(),password=E('df43CloudPass').value;E('df43CloudPass').value='';if(password.length<12)throw Error('Mindestens 12 Zeichen verwenden.');check(await client.auth.signUp({email,password,options:{emailRedirectTo:location.origin+location.pathname}}));await readSession();status('Registrierung angefragt. Bitte E-Mail bestätigen.')});
@@ -115,7 +116,7 @@ try{
   client.auth.onAuthStateChange((event,s)=>{
     if(event==='PASSWORD_RECOVERY')recovery=true;
     if(started&&((s?.user?.id||null)!==(session?.user?.id||null))){session=s;void lock();return}
-    session=s;if(!started)setTimeout(()=>{if(!busy)readSession().catch(e=>status(e.message))},0)
+    session=s;if(!started&&!migrationChoice)setTimeout(()=>{if(!busy)readSession().catch(e=>status(e.message))},0)
   });
   await readSession();status('Wähle dein Profil und entsperre es mit deiner Tresor-Passphrase.');
 }catch(e){status(e.message||'Sicherheitsstart fehlgeschlagen.');setBusy(true)}
