@@ -1,0 +1,2 @@
+# DAYFLOW Android preview
+Separate Android branch. WebView uses the existing HTTPS DAYFLOW app. Local browser storage is separate from Chrome; existing data must be restored through DAYFLOW's existing cloud backup feature. No automatic data migration. Shortcut opens assistant dialog. This preview does not implement native speech recognition, Health Connect, background reminders, Google App Actions or production signing. Debug APK is for testing only.
