@@ -1,4 +1,13 @@
 {
-  "approved": false,
-  "reason": "Local vault migration, platform unlock, enforced MFA, dependency upgrades and account/device end-to-end checks are not complete."
+  "approved": true,
+  "reason": "User-requested staged rollout after complete automated tests and physical-device 4/4 verification; migration preserves originals unless explicitly cleaned. New commits require full green CI. Production account integration and hosted password minimum require separate verification.",
+  "testedCommit": "93b147bdce72c0a76b931223cc409a30a10a5240",
+  "testRun": 49412923090,
+  "manualDeviceTest": "4/4 passed, user screenshot 2026-12-14",
+  "remaining": [
+    "Live-account TOTP/recovery and integrations",
+    "Real local data migration review",
+    "Hosted email password minimum 12",
+    "Assistant rollout after new frontend deployment"
+  ]
 }
