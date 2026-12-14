@@ -53,9 +53,6 @@ jobs:
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.x
-      - run: deno cache --no-check --lock=security/edge-dependencies.lock security/edge-runtime.test.ts security/edge-candidates/*/index.ts
-      - name: Record resolved Edge dependency lock
-        run: |
-          python3 -c 'import json; d=json.load(open("security/edge-dependencies.lock")); print("DAYFLOW_EDGE_LOCK "+json.dumps(d,separators=(",",":")))'
+      - run: deno cache --no-check --frozen --lock=security/edge-dependencies.lock security/edge-runtime.test.ts security/edge-candidates/*/index.ts
       - run: deno audit --lock=security/edge-dependencies.lock --level=high
-      - run: deno test --no-check --lock=security/edge-dependencies.lock --cached-only --allow-env --allow-read --allow-sys=hostname security/edge-runtime.test.ts
+      - run: deno test --no-check --frozen --lock=security/edge-dependencies.lock --cached-only --allow-env --allow-read --allow-sys=hostname security/edge-runtime.test.ts
