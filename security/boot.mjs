@@ -87,11 +87,11 @@ async function lock(){
   catch{E('df43RetryLock').hidden=false;status('Speicherung nicht bestätigt. App bleibt gesperrt. Bitte erneut speichern.')}
 }
 async function downloadArchive(owner){
-  const archive=await exportProfile(repo,owner),url=URL.createObjectURL(archive),a=document.createElement('a');a.href=url;a.download='DAYFLOW-verschluesselt-'+new Date().toISOString().slice(0,10)+'.dfvault';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000)
+  const archive=await exportProfile(repo,owner,vault),url=URL.createObjectURL(archive),a=document.createElement('a');a.href=url;a.download='DAYFLOW-verschluesselt-'+new Date().toISOString().slice(0,10)+'.dfvault';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000)
 }
 E('df43UnlockForm').onsubmit=e=>{e.preventDefault();void run(async()=>{if(!authReady||mfaFactor||recovery)throw Error('Anmeldung zuerst abschließen.');const owner=chooseOwner(),p=passphrase(),profile=await repo.get('profiles',owner);if(!profile&&p!==E('df43PassConfirm').value)throw Error('Passphrasen stimmen nicht überein.');const key=profile?await unlockProfile(repo,owner,p):await createProfile(repo,owner,p);clearPass();await migrate(owner,key,p)})};
 E('df43Device').onclick=()=>run(async()=>{if(!authReady||mfaFactor||recovery)throw Error('Anmeldung zuerst abschließen.');const owner=chooseOwner();await migrate(owner,await unlockDevice(repo,owner),'')});
-E('df43Profile').onchange=()=>void updateGate();
+E('df43Profile').onchange=()=>{E('df43ClaimInput').checked=false;clearPass();void updateGate()};
 E('df43Backup').onclick=()=>run(async()=>{if(!migrationChoice)throw Error('Keine Migration');await downloadArchive(migrationChoice.owner);E('df43Cleanup').hidden=false;status('Verschlüsselte Datei erstellt. Prüfe, dass sie sicher gespeichert ist.')});
 E('df43Cleanup').onclick=()=>run(async()=>{if(!migrationChoice||!confirm('Sind die verschlüsselte Sicherung und deine Passphrase sicher gespeichert und alle anderen DAYFLOW-Fenster geschlossen? Erst dann werden die überprüften alten Klartextkopien entfernt.'))return;await removeVerifiedLegacy({vault,storage:nativeStorage,owner:migrationChoice.owner});E('df43Cleanup').hidden=true;status('Überprüfte alte Klartextkopien entfernt.');await finishMigration(migrationChoice.owner)});
 E('df43Keep').onclick=()=>run(async()=>{if(!migrationChoice)return;if(!confirm('Die ursprünglichen Klartextdaten bleiben auf dem Gerät. Der vollständige lokale Datenschutz ist dann noch nicht erreicht. Trotzdem fortfahren?'))return;await finishMigration(migrationChoice.owner)});
