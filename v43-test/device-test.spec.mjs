@@ -1,0 +1,9 @@
+import { chromium } from 'playwright';
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
+const assets=new Set(['index.html','device-test.mjs','profile-vault.mjs','vault.mjs']);
+const server=createServer(async(req,res)=>{const file=new URL(req.url,'http://localhost').pathname.split('/').pop()||'index.html';if(!assets.has(file)){res.writeHead(404).end();return}res.setHeader('content-type',file.endsWith('.mjs')?'text/javascript':'text/html');res.end(await readFile('v43-test/'+file))});
+await new Promise(r=>server.listen(0,'127.0.0.1',r));const origin='http://localhost:'+server.address().port;
+const browser=await chromium.launch({headless:true,args:['--no-sandbox']});
+try{const context=await browser.newContext();const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(origin+'/');await page.evaluate(()=>localStorage.setItem('df:wealth','fixture-existing-app-value'));const cdp=await context.newCDPSession(page);await cdp.send('WebAuthn.enable');await cdp.send('WebAuthn.addVirtualAuthenticator',{options:{protocol:'ctap2',ctap2Version:'ctap2_1',transport:'internal',hasResidentKey:true,hasUserVerification:true,hasPrf:true,isUserVerified:true,automaticPresenceSimulation:true}});for(const [id,n] of [['prepare',1],['enroll',2],['unlock',3],['fallback',4]]){await page.locator('#'+id).click();await page.waitForFunction(n=>document.getElementById('status').textContent.startsWith(n+'/4'),n,{timeout:30000})}assert.equal(await page.evaluate(()=>localStorage.getItem('df:wealth')),'fixture-existing-app-value');assert.deepEqual(await page.evaluate(async()=> (await indexedDB.databases()).map(x=>x.name)),['dayflow-v43-device-check-fixtures']);assert.deepEqual(errors,[]);console.log('Device check 4/4 passed; existing app storage untouched.');}finally{await browser.close();await new Promise(r=>server.close(r))}
