@@ -8,13 +8,14 @@ const root=process.cwd(),dist=join(root,'dist'),tmp=mkdtempSync(join(tmpdir(),'d
 const digest=(algorithm,bytes)=>createHash(algorithm).update(bytes).digest('base64');
 const packages=[{name:'@supabase/supabase-js',version:'2.120.0',paths:{'package/dist/umd/supabase.js':'supabase.js'}},{name:'pdfjs-dist',version:'6.5.438',paths:{'package/build/pdf.min.mjs':'pdf.min.mjs','package/build/pdf.worker.min.mjs':'pdf.worker.min.mjs'}}];
 const manifest=[];
+const locked=JSON.parse(readFileSync('security/vendor-lock.json','utf8'));
 try{
   rmSync(dist,{recursive:true,force:true});mkdirSync(join(dist,'vendor'),{recursive:true});
   for(const p of packages){
     const spec=p.name+'@'+p.version;
     const result=JSON.parse(execFileSync('npm',['pack',spec,'--ignore-scripts','--json','--pack-destination',tmp],{encoding:'utf8'}))[0];
     const tar=join(tmp,result.filename),actual='sha512-'+digest('sha512',readFileSync(tar));
-    if(actual!==result.integrity)throw Error('Package integrity mismatch: '+spec);
+    if(actual!==result.integrity||!locked.some(x=>x.package===spec&&x.packageIntegrity===actual))throw Error('Package integrity mismatch: '+spec);
     for(const [path,name] of Object.entries(p.paths)){
       const buffer=execFileSync('tar',['-xOzf',tar,path],{maxBuffer:32*1024*1024});
       if(!buffer.length)throw Error('Empty asset '+name);
@@ -22,6 +23,7 @@ try{
       manifest.push({package:spec,packageIntegrity:actual,file:name,integrity:'sha384-'+digest('sha384',buffer)});
     }
   }
+  if(JSON.stringify(manifest)!==JSON.stringify(locked))throw Error('Vendor asset digest differs from approved lock');
   let html=readFileSync('index.html','utf8').replace(/\r\n?/g,'\n');
   const supabase=manifest.find(x=>x.file==='supabase.js');
   html=html.replace('src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.js"','src="./vendor/supabase.js" integrity="'+supabase.integrity+'" crossorigin="anonymous"');
