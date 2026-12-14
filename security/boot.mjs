@@ -2,10 +2,13 @@ import {openRepository,createProfile,unlockProfile,encryptedRecords,memoryStorag
 import {readLegacyFiles,legacyLocalSnapshot,migrateLegacy,removeVerifiedLegacy,encryptedFiles} from './legacy-migration.mjs';
 import {exportProfile,inspectArchive,restoreProfile} from './archive.mjs';
 import {projectUrl,publishableKey,appScripts} from './boot-config.mjs';
+import {makeAuthStorage,legacyAuthSnapshot,removeLegacyAuthSnapshot} from './auth-storage.mjs';
 const E=id=>document.getElementById(id),gate=E('df43Gate'),status=t=>E('df43GateStatus').textContent=t;
 const nativeStorage=window.localStorage;
 let repo,client,session=null,activeOwner=null,vault=null,storage=null,files=null,started=false,locking=false,busy=false,mfaFactor=null,recovery=false,migrationChoice=null,lastActivity=Date.now(),authReady=false;
-let leaseRelease;
+let leaseRelease,cloudAuth,evenAuth,pendingAuthOwner=null,authOwner=null;
+const cloudKey='sb-'+new URL(projectUrl).hostname.split('.')[0]+'-auth-token';
+const legacyCloud=legacyAuthSnapshot(nativeStorage,cloudKey),legacyEven=legacyAuthSnapshot(nativeStorage,'df:even-auth');
 function showGate(){document.body.classList.add('df43-locked');gate.hidden=false;for(const d of document.querySelectorAll('dialog[open]'))d.close();window.speechSynthesis?.cancel();for(const m of document.querySelectorAll('video,audio'))try{m.pause()}catch{}}
 function setBusy(value){busy=value;for(const b of gate.querySelectorAll('button'))b.disabled=value}
 async function run(fn){if(busy)return;setBusy(true);try{await fn()}catch(e){status(e instanceof Error?e.message:'Aktion fehlgeschlagen. Daten bleiben erhalten.')}finally{setBusy(false)}}
@@ -24,7 +27,7 @@ async function updateGate(){
   E('df43Device').hidden=!p?.device;E('df43Unlock').textContent=p?'Tresor entsperren':'Verschlüsseltes Profil erstellen';
   E('df43Recovery').hidden=!recovery;E('df43UnlockForm').hidden=recovery||!!mfaFactor;E('df43MfaGate').hidden=!mfaFactor;
 }
-async function readSession(){
+async function readSession(paint=true){
   authReady=false;const r=await client.auth.getSession();session=r.data?.session||null;
   mfaFactor=null;
   if(session&&!recovery&&navigator.onLine){
@@ -36,7 +39,7 @@ async function readSession(){
       if(!mfaFactor)throw Error('Zweiter Faktor erforderlich. Keine unterstützte Methode gefunden.');
     }
   }
-  authReady=true;if(!migrationChoice)await updateGate();
+  authReady=true;if(paint&&!migrationChoice)await updateGate();
 }
 function passphrase(){const p=E('df43Pass').value;if(p.length<12)throw Error('Tresor-Passphrase muss mindestens 12 Zeichen enthalten.');return p}
 function clearPass(){E('df43Pass').value='';E('df43PassConfirm').value='';E('df43DevicePass').value=''}
@@ -63,6 +66,24 @@ async function finishMigration(owner){const p=await repo.get('profiles',owner);a
 async function startApp(owner){
   if(started||!vault)throw Error('Profil nicht verfügbar');
   if(session?.user?.id&&session.user.id!==owner)throw Error('Cloud-Konto und Tresor stimmen nicht überein.');
+  if(authOwner&&authOwner!==owner)throw Error('Bitte die Seite neu laden, bevor du das Konto wechselst.');
+  if(!authOwner){
+    const hadSession=!!session;if(!hadSession)await cloudAuth.clear();
+    await cloudAuth.attach(vault,{preferStored:!hadSession});authOwner=owner;
+    await readSession(false);
+    if(session?.user?.id&&session.user.id!==owner){await cloudAuth.clear();session=null;throw Error('Gespeicherte Anmeldung gehört zu einem anderen Konto. Bitte neu laden.')}
+  }
+  if(!authReady)throw Error('Anmeldestatus konnte nicht bestätigt werden.');
+  if(mfaFactor){pendingAuthOwner=owner;E('df43Migration').hidden=true;E('df43UnlockForm').hidden=true;E('df43CloudForm').hidden=true;E('df43CloudLogout').hidden=false;E('df43MfaGate').hidden=false;status('Bitte den zweiten Faktor bestätigen.');return}
+  pendingAuthOwner=null;
+  const migration=await vault.read('migration-report'),cleaned=await vault.read('migration-cleaned');
+  evenAuth=makeAuthStorage('even',migration?.claimShared?legacyEven:{});await evenAuth.attach(vault);
+  // Old sessions are removed only after explicit migration cleanup and encrypted readback.
+  if(cleaned?.owner===owner&&session?.user?.id===owner&&navigator.onLine){
+    try{const u=check(await client.auth.getUser()).user;if(u?.id===owner){await cloudAuth.flush();removeLegacyAuthSnapshot(nativeStorage,legacyCloud)}}catch{status('Alte Cloud-Anmeldung konnte nicht sicher entfernt werden. Bitte später prüfen.')}
+  }
+  window.dayflowEvenAuthStorage=evenAuth;
+  window.dayflowConfirmEvenMigration=async evenClient=>{if(cleaned?.owner!==owner||!migration?.claimShared||!navigator.onLine)return;try{const u=await evenClient.auth.getUser();if(!u.error&&u.data.user){await evenAuth.flush();removeLegacyAuthSnapshot(nativeStorage,legacyEven)}}catch{}};
   const initial=await vault.read('local-storage');if(!initial||typeof initial!=='object'||Array.isArray(initial))throw Error('Verschlüsselte Daten unvollständig.');
   activeOwner=owner;
   let storagePending=0,filePending=0,storageError=null,fileError=null;
@@ -73,7 +94,7 @@ async function startApp(owner){
   window.dayflowFlushReload=lock;
   window.dayflowLock=lock;window.dayflowSwitchAccount=lock;
   let startupError=null;const capture=e=>{if(typeof e.filename==='string'&&/\/app-\d+\.js(?:$|\?)/.test(e.filename))startupError=e.error||Error(e.message||'App-Start fehlgeschlagen')};window.addEventListener('error',capture);try{for(const entry of appScripts){await new Promise((ok,fail)=>{const s=document.createElement('script');s.src=entry.path;s.integrity=entry.integrity;s.crossOrigin='anonymous';s.async=false;s.onload=ok;s.onerror=()=>fail(Error('App-Datei konnte nicht geladen werden: '+entry.path));document.head.append(s)});if(startupError)throw startupError}}finally{window.removeEventListener('error',capture)}
-  started=true;lastActivity=Date.now();gate.hidden=true;document.body.classList.remove('df43-locked');clearPass();
+  started=true;client.auth.startAutoRefresh();lastActivity=Date.now();gate.hidden=true;document.body.classList.remove('df43-locked');clearPass();
   E('df43LockNow').hidden=false;E('df43LockNow').onclick=()=>void lock();
   E('df43VaultSettings').hidden=false;E('df43VaultSettings').onclick=()=>{E('df43VaultDialog').showModal()};
   E('df43VaultClose').onclick=()=>E('df43VaultDialog').close();
@@ -83,7 +104,7 @@ async function startApp(owner){
 }
 async function lock(){
   if(!started||locking)return;locking=true;showGate();E('df43UnlockForm').hidden=true;E('df43Migration').hidden=true;E('df43CloudForm').hidden=true;E('df43RetryLock').hidden=true;status('App gesperrt. Änderungen werden verschlüsselt gespeichert.');
-  try{storage.freeze?.();files.freeze?.();await storage.flush();await files.flush();files.lock();storage.lock();clearPass();location.reload()}
+  try{await client.auth.stopAutoRefresh();await window.dayflowEvenClient?.auth.stopAutoRefresh();cloudAuth.pause();evenAuth?.pause();storage.freeze?.();files.freeze?.();await cloudAuth.flush();await evenAuth?.flush();await storage.flush();await files.flush();cloudAuth.close();evenAuth?.close();files.lock();storage.lock();clearPass();location.reload()}
   catch{E('df43RetryLock').hidden=false;status('Speicherung nicht bestätigt. App bleibt gesperrt. Bitte erneut speichern.')}
 }
 async function downloadArchive(owner){
@@ -99,10 +120,10 @@ E('df43Restore').onchange=e=>void run(async()=>{const f=e.target.files?.[0];if(!
 E('df43CloudForm').onsubmit=e=>{e.preventDefault();void run(async()=>{const email=E('df43Email').value.trim(),password=E('df43CloudPass').value;E('df43CloudPass').value='';check(await client.auth.signInWithPassword({email,password}));await readSession();status(mfaFactor?'Bitte zweiten Faktor bestätigen.':'Cloud-Konto verbunden. Jetzt Tresor entsperren.')})};
 E('df43CloudRegister').onclick=()=>run(async()=>{const email=E('df43Email').value.trim(),password=E('df43CloudPass').value;E('df43CloudPass').value='';if(password.length<12)throw Error('Mindestens 12 Zeichen verwenden.');check(await client.auth.signUp({email,password,options:{emailRedirectTo:location.origin+location.pathname}}));await readSession();status('Registrierung angefragt. Bitte E-Mail bestätigen.')});
 E('df43CloudReset').onclick=()=>run(async()=>{check(await client.auth.resetPasswordForEmail(E('df43Email').value.trim(),{redirectTo:location.origin+location.pathname}));status('Falls ein Konto besteht, wird eine Reset-Mail versendet.')});
-E('df43CloudLogout').onclick=()=>run(async()=>{check(await client.auth.signOut());session=null;await readSession();status('Cloud-Konto abgemeldet. Lokale Tresore bleiben erhalten.')});
-E('df43MfaGate').onsubmit=e=>{e.preventDefault();void run(async()=>{if(!mfaFactor)throw Error('Kein Faktor ausgewählt');const code=E('df43MfaGateCode').value;E('df43MfaGateCode').value='';if(!/^\d{6}$/.test(code))throw Error('Sechsstelligen Code eingeben.');const challenge=check(await client.auth.mfa.challenge({factorId:mfaFactor}));check(await client.auth.mfa.verify({factorId:mfaFactor,challengeId:challenge.id,code}));await readSession();status('Zweiter Faktor bestätigt.')})};
+E('df43CloudLogout').onclick=()=>run(async()=>{check(await client.auth.signOut());session=null;try{removeLegacyAuthSnapshot(nativeStorage,legacyCloud)}catch{}if(authOwner){await cloudAuth.flush();location.reload();return}await readSession();status('Cloud-Konto abgemeldet. Lokale Tresore bleiben erhalten.')});
+E('df43MfaGate').onsubmit=e=>{e.preventDefault();void run(async()=>{if(!mfaFactor)throw Error('Kein Faktor ausgewählt');const code=E('df43MfaGateCode').value;E('df43MfaGateCode').value='';if(!/^\d{6}$/.test(code))throw Error('Sechsstelligen Code eingeben.');const challenge=check(await client.auth.mfa.challenge({factorId:mfaFactor}));check(await client.auth.mfa.verify({factorId:mfaFactor,challengeId:challenge.id,code}));await readSession(!pendingAuthOwner);status('Zweiter Faktor bestätigt.');if(pendingAuthOwner&&!mfaFactor)await startApp(pendingAuthOwner)})};
 E('df43Recovery').onsubmit=e=>{e.preventDefault();void run(async()=>{const password=E('df43NewCloudPass').value;E('df43NewCloudPass').value='';if(password.length<12)throw Error('Mindestens 12 Zeichen verwenden.');check(await client.auth.updateUser({password}));recovery=false;await readSession();status('Cloud-Passwort geändert.')})};
-E('df43RetryLock').onclick=async()=>{try{storage.retry();await storage.flush();await files.flush();files.lock();storage.lock();location.reload()}catch{status('Speicherung noch nicht bestätigt. Seite nicht schließen.')}};
+E('df43RetryLock').onclick=async()=>{try{await cloudAuth.retry();await evenAuth?.retry();storage.retry();await storage.flush();await files.flush();cloudAuth.close();evenAuth?.close();files.lock();storage.lock();location.reload()}catch{status('Speicherung noch nicht bestätigt. Seite nicht schließen.')}};
 for(const name of ['pointerdown','keydown','touchstart'])document.addEventListener(name,()=>{if(started&&!locking)lastActivity=Date.now()},{passive:true,capture:true});
 setInterval(()=>{if(started&&!locking&&Date.now()-lastActivity>180000)void lock()},1000);
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&started)void lock()});
@@ -112,7 +133,8 @@ window.addEventListener('beforeunload',e=>{if(storage?.pending||files?.pending){
 try{
   if(!globalThis.crypto?.subtle||!isSecureContext)throw Error('Sicherer Kontext fehlt.');
   await lease();repo=await openRepository();
-  client=window.supabase.createClient(projectUrl,publishableKey);
+  cloudAuth=makeAuthStorage('dayflow',legacyCloud);
+  client=window.supabase.createClient(projectUrl,publishableKey,{auth:{storageKey:cloudKey,storage:cloudAuth,persistSession:true,autoRefreshToken:false}});
   client.auth.onAuthStateChange((event,s)=>{
     if(event==='PASSWORD_RECOVERY')recovery=true;
     if(started&&((s?.user?.id||null)!==(session?.user?.id||null))){session=s;void lock();return}
