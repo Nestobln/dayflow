@@ -54,4 +54,4 @@ jobs:
         with:
           deno-version: v2.x
       - run: deno cache --no-check security/edge-runtime.test.ts security/edge-candidates/*/index.ts
-      - run: deno test --no-check --cached-only --allow-env --allow-read security/edge-runtime.test.ts
+      - run: deno test --no-check --cached-only --allow-env --allow-read --allow-sys=hostname security/edge-runtime.test.ts
