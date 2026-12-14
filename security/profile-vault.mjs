@@ -34,9 +34,9 @@ export function encryptedRecords(repo,owner,key,cryptoApi=globalThis.crypto){
   let activeKey=key;key=null;
   const requireKey=()=>{if(!activeKey)throw Error('Vault locked');return activeKey};
   return {
-    async read(name){const k=requireKey(),v=await repo.get('records',id(owner,name));return v===undefined?undefined:unsealJSON(k,owner,name,v,cryptoApi)},
+    async read(name){const k=requireKey(),v=await repo.get('records',id(owner,name));if(k!==activeKey)throw Error('Vault locked');const result=v===undefined?undefined:await unsealJSON(k,owner,name,v,cryptoApi);if(k!==activeKey)throw Error('Vault locked');return result},
     async write(name,value){const k=requireKey(),v=await sealJSON(k,owner,name,value,cryptoApi);if(k!==activeKey)throw Error('Vault locked');await repo.put('records',id(owner,name),v)},
-    async readBytes(name){const k=requireKey(),v=await repo.get('records',id(owner,name));return v===undefined?undefined:unseal(k,owner,name,v,cryptoApi)},
+    async readBytes(name){const k=requireKey(),v=await repo.get('records',id(owner,name));if(k!==activeKey)throw Error('Vault locked');const result=v===undefined?undefined:await unseal(k,owner,name,v,cryptoApi);if(k!==activeKey){result?.fill(0);throw Error('Vault locked')}return result},
     async writeBytes(name,value){const k=requireKey(),v=await seal(k,owner,name,value,cryptoApi);if(k!==activeKey)throw Error('Vault locked');await repo.put('records',id(owner,name),v)},
     async names(){requireKey();return (await repo.keys('records')).flatMap(k=>{try{const [u,n]=JSON.parse(k);return u===owner?[n]:[]}catch{return []}})},
     async remove(name){requireKey();await repo.del('records',id(owner,name))},
@@ -55,9 +55,9 @@ export async function copyLegacyRecords(vault,source,onProgress=()=>{}){
   return {verified:done,total:source.length};
 }
 export function memoryStorage(vault,initial,onPending=()=>{}){
-  const values=new Map(Object.entries(initial||{}));let queue=Promise.resolve(),pending=0,failure=null,closed=false;
+  const values=new Map(Object.entries(initial||{}));let queue=Promise.resolve(),pending=0,failure=null,closed=false,frozen=false;
   const schedule=()=>{if(closed)throw Error('Vault locked');const snapshot=Object.fromEntries(values);pending++;onPending(pending,failure);queue=queue.catch(()=>{}).then(()=>vault.write('local-storage',snapshot)).then(()=>{failure=null},e=>{failure=e;throw e}).finally(()=>{pending--;onPending(pending,failure)});void queue.catch(()=>{})};
-  return {get length(){return values.size},key(i){return [...values.keys()][i]??null},getItem(k){return values.get(String(k))??null},setItem(k,v){if(closed)throw Error('Vault locked');k=String(k);v=String(v);if(values.get(k)===v)return;values.set(k,v);schedule()},removeItem(k){if(closed)throw Error('Vault locked');if(values.delete(String(k)))schedule()},async flush(){await queue;if(failure)throw failure},retry(){schedule()},get pending(){return pending},lock(){if(pending||failure)throw Error('Unsaved changes');closed=true;values.clear();vault.lock()}}
+  return {get length(){return values.size},key(i){return [...values.keys()][i]??null},getItem(k){return values.get(String(k))??null},setItem(k,v){if(closed||frozen)throw Error('Vault locked');k=String(k);v=String(v);if(values.get(k)===v)return;values.set(k,v);schedule()},removeItem(k){if(closed||frozen)throw Error('Vault locked');if(values.delete(String(k)))schedule()},async flush(){await queue;if(failure)throw failure},retry(){schedule()},freeze(){frozen=true},get pending(){return pending},lock(){if(pending||failure)throw Error('Unsaved changes');closed=true;values.clear();vault.lock()}}
 }
 export async function addDeviceUnlock(repo,owner,passphrase,credentials=globalThis.navigator?.credentials,cryptoApi=globalThis.crypto){
   if(!globalThis.isSecureContext||!credentials||!globalThis.PublicKeyCredential)throw Error('Device authentication unavailable');
