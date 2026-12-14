@@ -31,7 +31,7 @@ try{
   const integrated=integrateVault(html,readFileSync('security/boot-ui.html','utf8'),readFileSync('security/boot.css','utf8'),digest);
   html=integrated.html;
   for(const [name,source] of Object.entries(integrated.files))writeFileSync(join(dist,name),source);
-  const modules=['boot.mjs','vault.mjs','profile-vault.mjs','legacy-migration.mjs','archive.mjs'];
+  const modules=['boot.mjs','vault.mjs','profile-vault.mjs','legacy-migration.mjs','archive.mjs','auth-storage.mjs'];
   for(const name of modules)cpSync(join('security',name),join(dist,name));
   const hashes=[...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)].filter(m=>!/\bsrc=/.test(m[1])).map(m=>"'sha256-"+digest('sha256',m[2])+"'");
   const connect=["'self'","https://api.open-meteo.com","https://geocoding-api.open-meteo.com","https://bcbvbfqraqocnmdzyixc.supabase.co","https://ffwmjhsnznsefphkvndz.supabase.co","wss://bcbvbfqraqocnmdzyixc.supabase.co","wss://ffwmjhsnznsefphkvndz.supabase.co","https://commons.wikimedia.org","https://www.tagesschau.de","https://v6.vbb.transport.rest"];
