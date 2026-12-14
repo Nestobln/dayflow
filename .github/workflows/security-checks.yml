@@ -1,0 +1,58 @@
+name: DAYFLOW security checks
+on:
+  workflow_call:
+  pull_request:
+  push:
+    branches: [main, 'feature/v43-security-hardening']
+permissions:
+  contents: read
+jobs:
+  security:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test security/vault.test.mjs security/profile-vault.test.mjs
+      - run: node security/check-release.mjs
+      - run: node security/build-release.mjs
+      - name: Record reviewed vendor package digests
+        run: node -e "console.log('DAYFLOW_VENDOR_MANIFEST '+JSON.stringify(require('./dist/vendor-integrity.json')))"
+      - run: node security/check-release.mjs --built
+      - run: npm install --no-save --ignore-scripts playwright@1.58.2
+      - run: npx playwright install --with-deps chromium
+      - run: node security/browser.test.mjs
+  database:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: local-test-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGPASSWORD: local-test-only
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f security/postgres-fixture.sql -f security/rate-limit-candidate.sql -f security/mfa-policy-candidate.sql -f security/steps-quota-candidate.sql -f security/postgres-assertions.sql
+  edge-functions:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - run: deno cache --no-check --frozen --lock=security/edge-dependencies.lock security/edge-runtime.test.ts security/edge-candidates/*/index.ts
+      - run: deno audit --lock=security/edge-dependencies.lock --level=high
+      - run: deno test --no-check --frozen --lock=security/edge-dependencies.lock --cached-only --allow-env --allow-read --allow-sys=hostname security/edge-runtime.test.ts

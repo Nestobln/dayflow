@@ -22,22 +22,35 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # Single deploy job since we're just deploying
+  verify:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/security-checks.yml
   deploy:
+    needs: verify
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+      - name: Verify security release approval
+        run: node -e "if (!require('./security/release-approved.json').approved) { console.error('Security release not approved'); process.exit(1) }"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build checked release
+        run: |
+          node security/build-release.mjs
+          node security/check-release.mjs --built
       - name: Setup Pages
         uses: actions/configure-pages@v5
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          # Upload entire repository
-          path: '.'
+          # Upload only tested static output; do not publish server candidates.
+          path: './dist'
           name: github-pages-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Verify artifact availability
         env:
