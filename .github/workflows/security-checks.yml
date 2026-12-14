@@ -41,4 +41,4 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: |
-          psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f security/postgres-fixture.sql -f security/rate-limit-candidate.sql -f security/mfa-policy-candidate.sql -f security/postgres-assertions.sql
+          psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f security/postgres-fixture.sql -f security/rate-limit-candidate.sql -f security/mfa-policy-candidate.sql -f security/steps-quota-candidate.sql -f security/postgres-assertions.sql
