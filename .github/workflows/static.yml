@@ -27,7 +27,7 @@ jobs:
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -35,10 +35,13 @@ jobs:
         run: node -e "if (!require('./security/release-approved.json').approved) { console.error('Security release not approved'); process.exit(1) }"
       - name: Run security checks
         run: |
-          node --test security/vault.test.mjs
+          node --test security/vault.test.mjs security/profile-vault.test.mjs
           node security/check-release.mjs
           node security/build-release.mjs
           node security/check-release.mjs --built
+          npm install --no-save --ignore-scripts playwright@1.58.2
+          npx playwright install --with-deps chromium
+          node security/browser.test.mjs
       - name: Setup Pages
         uses: actions/configure-pages@v5
       - name: Upload artifact
