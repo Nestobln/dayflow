@@ -35,6 +35,20 @@ try{
  await page.locator('#df43Pass').fill('incorrect synthetic pass');await page.locator('#df43Unlock').click();await page.waitForTimeout(1000);assert.equal(await page.locator('main').isVisible(),false);
  await page.locator('#df43Pass').fill(pass);await page.locator('#df43Unlock').click();await page.locator('main').waitFor({state:'visible',timeout:30000});
  assert.equal(await page.evaluate(()=>window.dayflowStorage.getItem('df:securityFixture')),'persisted');
+ // Exercise real WebAuthn PRF in Chromium with a virtual platform authenticator.
+ const cdp=await context.newCDPSession(page);await cdp.send('WebAuthn.enable');
+ const {authenticatorId}=await cdp.send('WebAuthn.addVirtualAuthenticator',{options:{protocol:'ctap2',ctap2Version:'ctap2_1',transport:'internal',hasResidentKey:true,hasUserVerification:true,hasPrf:true,isUserVerified:true,automaticPresenceSimulation:true}});
+ await page.evaluate(()=>document.getElementById('df43VaultDialog').showModal());
+ await page.locator('#df43DevicePass').fill(pass);await page.locator('#df43VaultDevice').click();
+ await page.waitForFunction(()=>document.getElementById('df43VaultInfo').textContent.includes('Geräteentsperrung eingerichtet'),undefined,{timeout:30000});
+ await page.locator('#df43VaultClose').click();
+ await page.evaluate(()=>void window.dayflowLock());await page.locator('#df43Unlock').waitFor({state:'visible',timeout:30000});
+ await page.locator('#df43Profile').selectOption(proof.owner);
+ await page.locator('#df43Device').click();await page.locator('main').waitFor({state:'visible',timeout:30000});
+ assert.equal(await page.evaluate(()=>window.dayflowStorage.getItem('df:securityFixture')),'persisted');
+ await cdp.send('WebAuthn.removeVirtualAuthenticator',{authenticatorId});await cdp.send('WebAuthn.disable');
+ console.log('Virtual platform WebAuthn PRF enrollment and encrypted vault unlock passed.');
+
  await page.evaluate(async()=>{const p=await import('./vendor/pdf.min.mjs');p.GlobalWorkerOptions.workerSrc='./vendor/pdf.worker.min.mjs';const objects=['<< /Type /Catalog /Pages 2 0 R >>','<< /Type /Pages /Kids [3 0 R] /Count 1 >>','<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>'];let pdf='%PDF-1.4\n',offsets=[0];for(let i=0;i<objects.length;i++){offsets.push(pdf.length);pdf+=(i+1)+' 0 obj\n'+objects[i]+'\nendobj\n'}const xref=pdf.length;pdf+='xref\n0 4\n0000000000 65535 f \n'+offsets.slice(1).map(x=>String(x).padStart(10,'0')+' 00000 n \n').join('')+'trailer\n<< /Size 4 /Root 1 0 R >>\nstartxref\n'+xref+'\n%%EOF';const task=p.getDocument({data:new TextEncoder().encode(pdf),isEvalSupported:false,enableXfa:false});const doc=await task.promise;if(doc.numPages!==1)throw Error('PDF fixture not parsed');const pg=await doc.getPage(1),v=pg.getViewport({scale:1}),canvas=document.createElement('canvas');canvas.width=v.width;canvas.height=v.height;await pg.render({canvasContext:canvas.getContext('2d'),viewport:v}).promise;await pg.getTextContent();await task.destroy()});
  await page.evaluate(()=>void window.dayflowLock());await page.locator('#df43Unlock').waitFor({state:'visible',timeout:30000});
  await page.locator('#df43Profile').selectOption({label:'Neues lokales Profil'});await page.locator('#df43Pass').fill(pass);await page.locator('#df43PassConfirm').fill(pass);await page.locator('#df43Unlock').click();await page.locator('#df43Migration').waitFor({state:'visible',timeout:30000});await page.locator('#df43Keep').click();await page.locator('main').waitFor({state:'visible',timeout:30000});
