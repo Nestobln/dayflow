@@ -1,0 +1,14 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {webcrypto} from 'node:crypto';
+import {randomSalt,deriveVaultKey,seal,unseal,sealJSON,unsealJSON,derivePrfVaultKey} from './vault.mjs';
+const salt=randomSalt(webcrypto);
+const key=await deriveVaultKey('test passphrase 2026 only',salt,webcrypto);
+const owner='account-A',record='notes';
+test('nonextractable encryption key',()=>assert.equal(key.extractable,false));
+test('JSON roundtrip and distinct IV',async()=>{const v={notes:['private test'],wealth:123};const a=await sealJSON(key,owner,record,v,webcrypto);const b=await sealJSON(key,owner,record,v,webcrypto);assert.notDeepEqual(a.iv,b.iv);assert.deepEqual(await unsealJSON(key,owner,record,a,webcrypto),v);assert.equal(new TextDecoder().decode(a.ciphertext).includes('private test'),false)});
+test('wrong owner and record fail',async()=>{const a=await sealJSON(key,owner,record,{x:1},webcrypto);await assert.rejects(unsealJSON(key,'account-B',record,a,webcrypto));await assert.rejects(unsealJSON(key,owner,'tickets',a,webcrypto));await assert.rejects(unsealJSON(key,'account-B',record,{...a,owner:'account-B'},webcrypto))});
+test('tampering fails closed',async()=>{const a=await sealJSON(key,owner,record,{x:1},webcrypto);a.ciphertext[0]^=1;await assert.rejects(unsealJSON(key,owner,record,a,webcrypto))});
+test('wrong password fails closed',async()=>{const wrong=await deriveVaultKey('different test password',salt,webcrypto);const a=await sealJSON(key,owner,record,{x:1},webcrypto);await assert.rejects(unsealJSON(wrong,owner,record,a,webcrypto))});
+test('binary photo and PDF bytes preserved',async()=>{const v=new Uint8Array([0,255,37,80,68,70,45,0]);const a=await seal(key,owner,'ticket/1',v,webcrypto);assert.deepEqual(await unseal(key,owner,'ticket/1',a,webcrypto),v)});
+test('PRF keys bound to account',async()=>{const p=webcrypto.getRandomValues(new Uint8Array(32));const k=await derivePrfVaultKey(p,owner,salt,webcrypto);const other=await derivePrfVaultKey(p,'account-B',salt,webcrypto);const a=await sealJSON(k,owner,record,{x:1},webcrypto);await assert.rejects(unsealJSON(other,owner,record,a,webcrypto))});
