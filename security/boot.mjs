@@ -15,8 +15,8 @@ function chooseOwner(){return session?.user?.id||E('df43Profile').value}
 async function updateGate(){
   const owners=await repo.keys('profiles'),select=E('df43Profile'),prev=select.value;
   select.replaceChildren();for(const owner of owners){const opt=document.createElement('option');opt.value=owner;opt.textContent=owner.startsWith('offline-')?'Lokales Profil '+owner.slice(8,16):'Konto '+owner.slice(0,8);select.append(opt)}
-  const local=document.createElement('option');local.value='offline-'+crypto.randomUUID();local.textContent='Neues lokales Profil';select.append(local);
-  if(owners.includes(prev))select.value=prev;
+  const local=document.createElement('option');local.value=prev.startsWith('offline-')&&!owners.includes(prev)?prev:'offline-'+crypto.randomUUID();local.textContent='Neues lokales Profil';select.append(local);
+  if(owners.includes(prev)||prev===local.value)select.value=prev;
   E('df43Account').textContent=session?'Angemeldet: '+(session.user.email||'DAYFLOW-Konto'):'Offline / ohne Cloud-Anmeldung';
   E('df43Profile').hidden=!!session;E('df43CloudForm').hidden=!!session;E('df43CloudLogout').hidden=!session;
   const owner=chooseOwner(),p=await repo.get('profiles',owner);
