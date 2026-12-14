@@ -3,13 +3,13 @@
 Status: integrated development candidate; release remains blocked. Production V42 and production Supabase remain unchanged.
 
 ## Candidate implementation
-- Per-profile AES-256-GCM encrypted IndexedDB records; PBKDF2 passphrase wrapper and WebAuthn PRF device-key wrapper. A lock gate starts the 46 original app scripts only after successful unlock. Separate profile storage; explicit legacy adoption, byte-for-byte readback, portable authenticated encrypted archive, optional explicit cleanup. Original legacy data is never removed automatically. Native Supabase/We're Even session persistence is not yet migrated into the encrypted vault.
+- Per-profile AES-256-GCM encrypted IndexedDB records; PBKDF2 passphrase wrapper and WebAuthn PRF device-key wrapper. A lock gate starts the 46 original app scripts only after successful unlock. Separate profile storage; explicit legacy adoption, byte-for-byte readback, portable authenticated encrypted archive, optional explicit cleanup. Original legacy data is never removed automatically. DAYFLOW and We're Even SDKs now use scoped encrypted session adapters; old sign-in storage is removed only after explicit cleanup, verified account ownership and encrypted write. Portable backups exclude SDK session records. Real account login and token refresh testing remain required.
 - Photo/PDF adapter, local-storage facade with queued encrypted writes, three-minute idle lock and immediate background lock, exclusive browser lease. Hardware/OS authentication depends on WebAuthn PRF support; passphrase fallback remains required.
 - TOTP enrollment and login challenge; candidate restrictive RLS and Edge Function checks for opted-in users. Not enforced on production.
 - Gemini private mode defaults on; browser speech recognition disabled while private, explicit confirmation and API opt-in flag for remote text.
 - Twelve-character minimum for registration/reset frontend. Server-side password configuration still needs dashboard access. Leaked password paid protection not enabled.
 - Self-hosted pinned Supabase JS 2.120.0 and PDF.js 6.5.438 assets, script integrity, CSP, offline asset list; mailparser/IMAP/SDK updates staged in five server candidates. PDF.js loading-task cleanup corrected after browser test found API change. Runtime packages still need reviewed pinned tarball integrity and dependency advisory checks.
-- Atomic rate quotas and MFA SQL candidates, not applied. Health device-pair/sync and public diagnostic/news quotas remain incomplete.
+- Atomic rate quotas and MFA SQL candidates, not applied. Health pairing/sync quotas and public news/diagnostic retry cooldowns are staged. All eight Edge Functions have candidate versions; none deployed.
 - CI tests for encryption, migration, archive, lock, CSP, browser and isolated PostgreSQL. Deployment requires explicit approval and passes the frontend checks before uploading only dist.
 
 ## Verified so far
@@ -18,10 +18,15 @@ Status: integrated development candidate; release remains blocked. Production V4
 - Chromium reached verified migration, explicit cleanup of synthetic legacy data, restored photo/PDF bytes, lock and password re-entry. It stopped at updated PDF.js API cleanup; fixed. Latest archive-manifest tamper test and full browser rerun must pass before approval.
 
 ## Release blockers
-- Verify latest complete CI run including offline reload and PDF render/text extraction; exercise WebAuthn PRF on the actual Android/PWA and test account login/MFA/password recovery; test device and browser background behavior.
-- Validate legacy migration on an isolated copy of user's data, interruption, storage quota and concurrent legacy tab behavior. Verify encrypted archive and recovery before any explicit cleanup. If originals retained, protection is incomplete. Native SDK auth sessions and same-origin isolation require further review.
-- Complete and validate Health and public endpoint quota controls; test staged Edge Functions, OAuth, mail/PDF imports, DHL, Gemini, step sync and We're Even with a test account. Do not deploy incompatible changes independently. Server-side password policy requires dashboard configuration.
+- Verify latest complete CI run including encrypted session adapters and offline reload. Earlier Chromium test reached PDF rendering and account switch, then failed at service-worker registration on secure loopback; corrected.  exercise WebAuthn PRF on the actual Android/PWA and test account login/MFA/password recovery; test device and browser background behavior.
+- Validate legacy migration on an isolated copy of user's data, interruption, storage quota and concurrent legacy tab behavior. Verify encrypted archive and recovery before any explicit cleanup. If originals retained, protection is incomplete. Legacy SDK session cleanup and same-origin isolation require real device/account review.
+- Validate the staged Health and public endpoint controls; test staged Edge Functions, OAuth, mail/PDF imports, DHL, Gemini, step sync and We're Even with a test account. Do not deploy incompatible changes independently. Server-side password policy requires dashboard configuration.
 - Review dependency lock/integrity and backup consistency during concurrent writes. Ensure production database policy migration and Edge rollout have rollback and are coordinated with new frontend. Keep approval false until verified.
 - No billing changes or paid services. GitHub Pages meta CSP cannot set frame-ancestors; distinct origin/response headers need separate review.
 
 Do not merge or deploy this draft until release gate is satisfied.
+
+## Additional release validation
+- Final CI must cover the encrypted SDK session adapters, archive exclusion, updated Health RPC and corrected offline cache. Existing 15 unit tests passed before the latest two auth tests were added.
+- Auth configuration (12-character server minimum) is not accessible through the connected Supabase management tools; set it in the project dashboard and verify it before approval. No paid password screening or SMS is enabled.
+- Roll out SQL and Edge Functions only when the V43 frontend is ready; the explicit Gemini opt-in API change is not compatible with V42's current request body.
