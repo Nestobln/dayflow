@@ -1,0 +1,4 @@
+{
+  "approved": false,
+  "reason": "Local vault migration, platform unlock, enforced MFA, dependency upgrades and account/device end-to-end checks are not complete."
+}
