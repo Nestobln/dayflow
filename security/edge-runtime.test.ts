@@ -18,7 +18,7 @@ globalThis.fetch=async (input,init)=>{
  const req=new Request(input,init),u=new URL(req.url);
  if(u.origin!==project){externalCalls++;throw Error("External network disabled for fixture");}
  if(u.pathname==="/auth/v1/user")return rejectAuth||!req.headers.get("authorization")?json({message:"Invalid token",code:"bad_jwt"},401):json(fixtureUser());
- if(u.pathname.includes("/auth/v1/admin/users/")&&u.pathname.endsWith("/factors")){factorCalls++;return json({factors:verified?[{id:"fixture-factor",factor_type:"totp",status:"verified"}]:[]})}
+ if(u.pathname.includes("/auth/v1/admin/users/")&&u.pathname.endsWith("/factors")){factorCalls++;return json(verified?[{id:"fixture-factor",factor_type:"totp",status:"verified"}]:[])}
  if(u.pathname==="/rest/v1/rpc/dayflow_rate_limit"){quotaCalls++;return quotaError?json({message:"fixture failure",code:"XX000"},500):json(quota)}
  if(u.pathname==="/rest/v1/rpc/dayflow_steps_ingest")return json(true);
  if(u.pathname==="/rest/v1/dayflow_steps_devices")return new Response(null,{status:201});
