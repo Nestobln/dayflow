@@ -28,3 +28,14 @@ do $$ declare i int;u uuid:='00000000-0000-0000-0000-000000000001';begin
 end $$;
 reset role;
 select 'MFA ownership and quota tests passed' as result;
+
+set role service_role;
+do $$ declare i int; rows jsonb:='[{"date":"2026-01-01","steps":123}]';begin
+ if public.dayflow_steps_ingest('fixture-invalid-hash',rows) then raise exception 'Invalid device accepted';end if;
+ if public.dayflow_steps_ingest('fixture-expired-hash',rows) then raise exception 'Expired device accepted';end if;
+ for i in 1..15 loop if not public.dayflow_steps_ingest('fixture-valid-hash',rows) then raise exception 'Valid device rejected';end if;end loop;
+ begin perform public.dayflow_steps_ingest('fixture-valid-hash',rows);raise exception 'Health quota bypass';exception when sqlstate 'PT429' then null;end;
+ if (select steps from public.dayflow_steps_daily where user_id='00000000-0000-0000-0000-000000000001' and day='2026-01-01')<>123 then raise exception 'Step ingestion regression';end if;
+end $$;
+reset role;
+select 'Health RPC quota and device authorization passed' as result;
