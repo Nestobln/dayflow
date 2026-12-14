@@ -30,3 +30,10 @@ Do not merge or deploy this draft until release gate is satisfied.
 - Final CI must cover the encrypted SDK session adapters, archive exclusion, updated Health RPC and corrected offline cache. Existing 15 unit tests passed before the latest two auth tests were added.
 - Auth configuration (12-character server minimum) is not accessible through the connected Supabase management tools; set it in the project dashboard and verify it before approval. No paid password screening or SMS is enabled.
 - Roll out SQL and Edge Functions only when the V43 frontend is ready; the explicit Gemini opt-in API change is not compatible with V42's current request body.
+
+## 14 December: verified test results and release prerequisites
+- Full CI at commit 54046ff3dd116e9713f8beb50097eb837623a714: 17/17 unit tests, real Chromium local migration, profile switch, encrypted photo/PDF handling, lock, wrong password, offline restart, PostgreSQL MFA and Health quotas all passed (run 49411578903). Tests use synthetic records.
+- Edge runtime checks now exercise all eight candidate handlers with actual pinned SDK imports and synthetic API responses. No production network calls. Authentication, MFA and quota denial tested; high-severity dependency audit returned no known vulnerabilities (run 49412700874).
+- Vendor tarball and asset hashes pinned in security/vendor-lock.json; Deno dependency graph frozen in security/edge-dependencies.lock. Every deployment must pass reusable frontend, database and Edge checks.
+- MFA management now includes cancellation and removal after AAL2. Chromium virtual WebAuthn PRF check added; rerun after localhost RP correction. It is not a physical Android verification.
+- Remaining manual prerequisites: hosted Auth email password minimum 12, verify actual TOTP enrollment and recovery with a test account, physical device unlock and secure legacy migration on user's browser. No paid branch, paid password screening or SMS. Keep release approval false until completed and verify production backend rollout with rollback instructions.
