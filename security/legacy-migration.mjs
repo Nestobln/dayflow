@@ -82,15 +82,15 @@ export async function verifyLegacy({vault,storage,owner,files}){
   return report;
 }
 export function encryptedFiles(vault,onPending=()=>{}){
-  let queue=Promise.resolve(),pending=0,failure=null,closed=false;
-  const enqueue=fn=>{if(closed)return Promise.reject(Error('Vault locked'));pending++;onPending(pending);const task=queue.catch(()=>{}).then(fn);queue=task.then(()=>{failure=null},e=>{failure=e;throw e}).finally(()=>{pending--;onPending(pending,failure)});void queue.catch(()=>{});return task};
+  let queue=Promise.resolve(),pending=0,failure=null,closed=false,frozen=false;
+  const enqueue=fn=>{if(closed||frozen)return Promise.reject(Error('Vault locked'));pending++;onPending(pending);const task=queue.catch(()=>{}).then(fn);queue=task.then(()=>{failure=null},e=>{failure=e;throw e}).finally(()=>{pending--;onPending(pending,failure)});void queue.catch(()=>{});return task};
   async function tickets(){const names=(await vault.names()).filter(n=>n.startsWith('ticket/'));const result=[];for(const name of names){const bytes=await vault.readBytes(name);if(bytes)result.push(unpackTicket(bytes))}return result}
   return {
     photos(){return enqueue(async()=>{const names=await vault.read('photos')||[];const items=[];for(const n of names){const data=await vault.readBytes(n);if(!data)throw Error('Missing encrypted photo');const {meta,blob}=unpackFile(data);items.push(typeof File==='function'?new File([blob],meta.name||'Foto',{type:meta.type,lastModified:meta.lastModified}):blob)}return items})},
     savePhotos(items){return enqueue(async()=>{const old=await vault.read('photos')||[],names=[];for(const b of items){const name='photo/'+crypto.randomUUID();await vault.writeBytes(name,await packFile(photoMeta(b),b));names.push(name)}await vault.write('photos',names);for(const n of old)await vault.remove(n).catch(()=>{})})},
     ticketOp(mode,fn){return enqueue(async()=>{let op=null;const choose=(kind,value)=>{if(op)throw Error('Multiple ticket operations');op={kind,value};return {}};fn({getAll:()=>choose('all'),get:id=>choose('get',id),put:v=>choose('put',v),add:v=>choose('add',v),delete:id=>choose('delete',id)});if(!op)throw Error('Missing ticket operation');if(op.kind==='all')return tickets();if(op.kind==='get'){const b=await vault.readBytes('ticket/'+op.value);return b?unpackTicket(b):undefined}if(mode!=='readwrite')throw Error('Read-only operation');if(op.kind==='delete')return vault.remove('ticket/'+op.value);const v=op.value,all=await tickets();if(all.some(x=>(op.kind==='add'&&x.id===v.id)||(x.id!==v.id&&x.hash===v.hash)))throw new DOMException('Duplicate ticket','ConstraintError');await vault.writeBytes('ticket/'+v.id,await packTicket(v));return v.id})},
     async flush(){await queue;if(failure)throw failure},
-    get pending(){return pending},lock(){if(pending||failure)throw Error('Pending file operations');closed=true}
+    get pending(){return pending},freeze(){frozen=true},lock(){if(pending||failure)throw Error('Pending file operations');closed=true}
   };
 }
 
