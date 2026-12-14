@@ -38,6 +38,7 @@ export function encryptedRecords(repo,owner,key,cryptoApi=globalThis.crypto){
     async write(name,value){const k=requireKey(),v=await sealJSON(k,owner,name,value,cryptoApi);if(k!==activeKey)throw Error('Vault locked');await repo.put('records',id(owner,name),v)},
     async readBytes(name){const k=requireKey(),v=await repo.get('records',id(owner,name));if(k!==activeKey)throw Error('Vault locked');const result=v===undefined?undefined:await unseal(k,owner,name,v,cryptoApi);if(k!==activeKey){result?.fill(0);throw Error('Vault locked')}return result},
     async writeBytes(name,value){const k=requireKey(),v=await seal(k,owner,name,value,cryptoApi);if(k!==activeKey)throw Error('Vault locked');await repo.put('records',id(owner,name),v)},
+    async sealManifest(value){const k=requireKey();const envelope=await sealJSON(k,owner,'archive-manifest',value,cryptoApi);if(k!==activeKey)throw Error('Vault locked');return envelope},
     async names(){requireKey();return (await repo.keys('records')).flatMap(k=>{try{const [u,n]=JSON.parse(k);return u===owner?[n]:[]}catch{return []}})},
     async remove(name){requireKey();await repo.del('records',id(owner,name))},
     lock(){activeKey=null}
