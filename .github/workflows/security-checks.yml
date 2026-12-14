@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   security:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -21,3 +21,24 @@ jobs:
       - run: npm install --no-save --ignore-scripts playwright@1.58.2
       - run: npx playwright install --with-deps chromium
       - run: node security/browser.test.mjs
+  database:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: local-test-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGPASSWORD: local-test-only
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f security/postgres-fixture.sql -f security/rate-limit-candidate.sql -f security/mfa-policy-candidate.sql -f security/postgres-assertions.sql
