@@ -1,8 +1,7 @@
-import {copyLegacyRecords} from './profile-vault.mjs';
 const enc=new TextEncoder(),dec=new TextDecoder('utf-8',{fatal:true});
 const equal=(a,b)=>a.length===b.length&&a.every((v,i)=>v===b[i]);
 const jsonBytes=v=>enc.encode(JSON.stringify(v));
-const sharedKeys=new Set(['cfg','tasks','mealplan','notes','noteCategories','wealth','contracts','travel','photoRotations','design','wallpaper','glassTransparency','audioVoice','audioRate','newsCache','newsBookmarks','reminder-links-v1','departureFavorites','mobilityFavorites','stepsLocal','stepsGoalLocal','evenSeen','noteTrash']);
+const sharedKeys=new Set(['cfg','tasks','mealplan','notes','noteCategories','wealth','contracts','travel','photoRotations','design','wallpaper','glassTransparency','audioVoice','audioRate','newsCache','newsBookmarks','reminder-links-v1','departureFavorites','mobilityFavorites','stepsLocal','stepsGoalLocal','evenSeen','noteTrash','noteLayout']);
 export function legacyKeyBelongs(key,owner,claimShared){
   if(typeof key!=='string'||!key.startsWith('df:')||key==='df:even-auth')return false;
   const name=key.slice(3);
@@ -88,9 +87,24 @@ export function encryptedFiles(vault,onPending=()=>{}){
   async function tickets(){const names=(await vault.names()).filter(n=>n.startsWith('ticket/'));const result=[];for(const name of names){const bytes=await vault.readBytes(name);if(bytes)result.push(unpackTicket(bytes))}return result}
   return {
     photos(){return enqueue(async()=>{const names=await vault.read('photos')||[];const items=[];for(const n of names){const data=await vault.readBytes(n);if(!data)throw Error('Missing encrypted photo');const {meta,blob}=unpackFile(data);items.push(typeof File==='function'?new File([blob],meta.name||'Foto',{type:meta.type,lastModified:meta.lastModified}):blob)}return items})},
-    savePhotos(items){return enqueue(async()=>{const old=await vault.read('photos')||[],names=[];for(const b of items){const name='photo/'+crypto.randomUUID();await vault.writeBytes(name,await packFile(photoMeta(b),b));names.push(name)}await vault.write('photos',names);for(const n of old)await vault.remove(n)})},
+    savePhotos(items){return enqueue(async()=>{const old=await vault.read('photos')||[],names=[];for(const b of items){const name='photo/'+crypto.randomUUID();await vault.writeBytes(name,await packFile(photoMeta(b),b));names.push(name)}await vault.write('photos',names);for(const n of old)await vault.remove(n).catch(()=>{})})},
     ticketOp(mode,fn){return enqueue(async()=>{let op=null;const choose=(kind,value)=>{if(op)throw Error('Multiple ticket operations');op={kind,value};return {}};fn({getAll:()=>choose('all'),get:id=>choose('get',id),put:v=>choose('put',v),add:v=>choose('add',v),delete:id=>choose('delete',id)});if(!op)throw Error('Missing ticket operation');if(op.kind==='all')return tickets();if(op.kind==='get'){const b=await vault.readBytes('ticket/'+op.value);return b?unpackTicket(b):undefined}if(mode!=='readwrite')throw Error('Read-only operation');if(op.kind==='delete')return vault.remove('ticket/'+op.value);const v=op.value,all=await tickets();if(all.some(x=>(op.kind==='add'&&x.id===v.id)||(x.id!==v.id&&x.hash===v.hash)))throw new DOMException('Duplicate ticket','ConstraintError');await vault.writeBytes('ticket/'+v.id,await packTicket(v));return v.id})},
     async flush(){await queue;if(failure)throw failure},
     get pending(){return pending},lock(){if(pending||failure)throw Error('Pending file operations');closed=true}
   };
+}
+
+// Explicit cleanup is allowed only after a successful readback and while the
+// application is still stopped. A crash can leave duplicates, never the only copy.
+export async function removeVerifiedLegacy({vault,storage,owner,factory=globalThis.indexedDB}){
+  const files=await readLegacyFiles(factory),report=await verifyLegacy({vault,storage,owner,files});
+  if(report.claimShared){
+    const photos=await openExisting('dayflow-private-photos',factory);
+    if(photos)try{const t=photos.transaction('albums','readwrite'),p=done(t);t.objectStore('albums').delete('selected');await p}finally{photos.close()}
+    const tickets=await openExisting('dayflow-ticket-wallet',factory);
+    if(tickets)try{const t=tickets.transaction('tickets','readwrite'),p=done(t);for(const id of report.tickets)t.objectStore('tickets').delete(id);await p}finally{tickets.close()}
+  }
+  for(const k of report.localKeys)storage.removeItem(k);
+  await vault.write('migration-cleaned',{at:Date.now(),owner});
+  return report;
 }
