@@ -1,7 +1,7 @@
-name: DAYFLOW Voice APK
+name: DAYFLOW Health APK
 on:
   push:
-    branches: [feature/voice-android]
+    branches: [feature/health-android]
     paths: ['voice-android/**', '.github/workflows/voice-android.yml']
   workflow_dispatch:
 permissions:
@@ -21,5 +21,5 @@ jobs:
       - run: gradle -p voice-android :app:assembleDebug
       - uses: actions/upload-artifact@v4
         with:
-          name: DAYFLOW-Voice-preview
+          name: DAYFLOW-Health-preview
           path: voice-android/app/build/outputs/apk/debug/app-debug.apk
