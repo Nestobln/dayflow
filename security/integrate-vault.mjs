@@ -10,6 +10,8 @@ export function integrateVault(html,markup,css,hash){
     if(from<0||to<from)throw Error('Cloud action integration failed: '+a);
     html=html.slice(0,from)+"$('"+a+"').onclick=()=>window.dayflowSwitchAccount();"+html.slice(to);
   }
+  replace("auth:{storageKey:'df:even-auth',detectSessionInUrl:false}","auth:{storageKey:'df:even-auth',detectSessionInUrl:false,storage:window.dayflowEvenAuthStorage,persistSession:true}");
+  replace("client.auth.onAuthStateChange((_,session)=>{account(session?.user.id||null);setTimeout(refresh,0)})","window.dayflowEvenClient=client;client.auth.onAuthStateChange((_,session)=>{account(session?.user.id||null);setTimeout(refresh,0)});void window.dayflowConfirmEvenMigration?.(client)");
   html=html.replaceAll('location.reload();','await window.dayflowFlushReload();');
   const from=html.indexOf("const request=indexedDB.open('dayflow-private-photos',1)"),to=html.indexOf('function orient()',from);
   if(from<0||to<from)throw Error('Photo adapter missing');
