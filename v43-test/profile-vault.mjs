@@ -66,7 +66,7 @@ export async function addDeviceUnlock(repo,owner,passphrase,credentials=globalTh
   const wrap=await deriveVaultKey(passphrase,profile.salt,cryptoApi),seed=await unseal(wrap,owner,'profile-key',profile.envelope,cryptoApi);
   const prfSalt=randomSalt(cryptoApi),challenge=randomSalt(cryptoApi);
   try{
-    const c=await credentials.create({publicKey:{challenge,rp:{name:'DAYFLOW'},user:{id:cryptoApi.getRandomValues(new Uint8Array(32)),name:'DAYFLOW '+owner.slice(0,8),displayName:'DAYFLOW'},pubKeyCredParams:[{type:'public-key',alg:-7},{type:'public-key',alg:-257}],authenticatorSelection:{authenticatorAttachment:'platform',residentKey:'preferred',userVerification:'required'},timeout:60000,attestation:'none',extensions:{prf:{eval:{first:prfSalt}}}}});
+    const c=await credentials.create({publicKey:{challenge,rp:{name:'DAYFLOW Gerätetest'},user:{id:cryptoApi.getRandomValues(new Uint8Array(32)),name:'DAYFLOW TEST '+owner.slice(-8),displayName:'DAYFLOW Gerätetest'},pubKeyCredParams:[{type:'public-key',alg:-7},{type:'public-key',alg:-257}],authenticatorSelection:{authenticatorAttachment:'platform',residentKey:'preferred',userVerification:'required'},timeout:60000,attestation:'none',extensions:{prf:{eval:{first:prfSalt}}}}});
     if(!c||!c.getClientExtensionResults().prf?.enabled)throw Error('Device does not support cryptographic unlock; keep passphrase');
     // Require a separate successful assertion before persisting a PRF wrapper.
     const assertion=await credentials.get({publicKey:{challenge:randomSalt(cryptoApi),allowCredentials:[{type:'public-key',id:c.rawId}],userVerification:'required',timeout:60000,extensions:{prf:{eval:{first:prfSalt}}}}});
