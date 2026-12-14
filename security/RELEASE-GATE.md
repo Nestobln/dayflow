@@ -1,23 +1,27 @@
 # DAYFLOW V43 – release gate
 
-Status: incomplete draft. Do not merge or deploy. Production V42 and production Supabase unchanged.
+Status: integrated development candidate; release remains blocked. Production V42 and production Supabase remain unchanged.
 
-## Implemented in candidate
-- Default private assistant mode; explicit consent for Gemini input; browser speech recognition disabled in private mode.
-- New/password reset UI minimum 12 characters; existing login unchanged.
-- TOTP enrollment and challenge UI. This does not yet enforce MFA on protected server operations.
-- Build candidate vendors pinned current app SDK/PDF files and hashes every inline script, removes inline event attributes, provides CSP without inline/eval script allowances, verifies vendor assets. Browser compatibility and dependency upgrade/lockfile pending.
-- AES-256-GCM/PBKDF2 account-and-record-bound primitives; WebAuthn PRF key derivation primitive. No data migration or application-wide encrypted persistence yet.
-- Atomic rate quota SQL and five Edge Function candidates; updated mailparser pin. Not deployed. Validate in isolated environment before applying.
-- CI workflow and explicit fail-closed deployment gate. Production approval file is false.
+## Candidate implementation
+- Per-profile AES-256-GCM encrypted IndexedDB records; PBKDF2 passphrase wrapper and WebAuthn PRF device-key wrapper. A lock gate starts the 46 original app scripts only after successful unlock. Separate profile storage; explicit legacy adoption, byte-for-byte readback, portable authenticated encrypted archive, optional explicit cleanup. Original legacy data is never removed automatically. Native Supabase/We're Even session persistence is not yet migrated into the encrypted vault.
+- Photo/PDF adapter, local-storage facade with queued encrypted writes, three-minute idle lock and immediate background lock, exclusive browser lease. Hardware/OS authentication depends on WebAuthn PRF support; passphrase fallback remains required.
+- TOTP enrollment and login challenge; candidate restrictive RLS and Edge Function checks for opted-in users. Not enforced on production.
+- Gemini private mode defaults on; browser speech recognition disabled while private, explicit confirmation and API opt-in flag for remote text.
+- Twelve-character minimum for registration/reset frontend. Server-side password configuration still needs dashboard access. Leaked password paid protection not enabled.
+- Self-hosted pinned Supabase JS 2.120.0 and PDF.js 6.5.438 assets, script integrity, CSP, offline asset list; mailparser/IMAP/SDK updates staged in five server candidates. PDF.js loading-task cleanup corrected after browser test found API change. Runtime packages still need reviewed pinned tarball integrity and dependency advisory checks.
+- Atomic rate quotas and MFA SQL candidates, not applied. Health device-pair/sync and public diagnostic/news quotas remain incomplete.
+- CI tests for encryption, migration, archive, lock, CSP, browser and isolated PostgreSQL. Deployment requires explicit approval and passes the frontend checks before uploading only dist.
 
-## Mandatory remaining work
-1. Inventory all LocalStorage keys, backups, auth sessions and IndexedDB stores; map data to authenticated account or an explicitly chosen offline profile. Never autoassign unowned legacy data to the first login. Preserve existing account-specific caches and We're Even's separate auth.
-2. Implement account-scoped async persistence; migrate through copy, authenticate, read back and compare before deleting legacy plaintext. Test interrupted migration, duplicate tabs, storage quota, offline startup, account switching, lost passphrase, rollback, restore and files up to existing size limits. Keep recovery export before irreversible cleanup.
-3. Build local unlock screen around encryption key lifetime, not a cosmetic overlay. Implement WebAuthn platform user verification/PRF feature detection with passphrase fallback; never claim biometrics where only device PIN is verified. Invalidate key and clear decrypted UI on timeout/background. Test on user's Android and PWA.
-4. Enforce MFA for enrolled accounts on database and all private Edge Functions, including cloud backup, OAuth and step pairing. Test challenge, recovery, enrollment cancellation and cross-account access. Keep new signup usable; no paid SMS or leaked-password plan. Set password length server side if available in free dashboard. 
-5. Test CSP and vendor bundle (login, OAuth redirect, PDF, news images/video, voice, weather, mobility, offline, app shortcut). Resolve exact package lock/integrity from reviewed sources and upgrade SDK/PDF/IMAP dependencies only with compatibility checks. Check mailparser's transitive dependencies.
-6. Validate rate limit SQL, concurrency, retention and function auth; no fail-open on quota check. Cover remaining public/health endpoints with suitable limits, not browser CORS alone. Test live only with authorization and non-destructive test account.
-7. Test complete V43 in browser and on Android with synthetic data; verify data preservation. Set release-approved.json only after review. No billing changes or paid services.
+## Verified so far
+- Previous CI run: 14/14 crypto, migration, archive and storage tests passed; static/CSP and build passed.
+- PostgreSQL fixture: opted-in MFA denial at AAL1, AAL2 and unenrolled account access, row ownership, quota isolation and limits all passed.
+- Chromium reached verified migration, explicit cleanup of synthetic legacy data, restored photo/PDF bytes, lock and password re-entry. It stopped at updated PDF.js API cleanup; fixed. Latest archive-manifest tamper test and full browser rerun must pass before approval.
 
-CSP meta cannot provide frame-ancestors protection; dedicated origin/response headers should be reviewed separately. GitHub Pages path-based apps share an origin; use a distinct origin for strongest isolation.
+## Release blockers
+- Verify latest complete CI run including offline reload and PDF render/text extraction; exercise WebAuthn PRF on the actual Android/PWA and test account login/MFA/password recovery; test device and browser background behavior.
+- Validate legacy migration on an isolated copy of user's data, interruption, storage quota and concurrent legacy tab behavior. Verify encrypted archive and recovery before any explicit cleanup. If originals retained, protection is incomplete. Native SDK auth sessions and same-origin isolation require further review.
+- Complete and validate Health and public endpoint quota controls; test staged Edge Functions, OAuth, mail/PDF imports, DHL, Gemini, step sync and We're Even with a test account. Do not deploy incompatible changes independently. Server-side password policy requires dashboard configuration.
+- Review dependency lock/integrity and backup consistency during concurrent writes. Ensure production database policy migration and Edge rollout have rollback and are coordinated with new frontend. Keep approval false until verified.
+- No billing changes or paid services. GitHub Pages meta CSP cannot set frame-ancestors; distinct origin/response headers need separate review.
+
+Do not merge or deploy this draft until release gate is satisfied.
