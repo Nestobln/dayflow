@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { resolve, extname, sep } from 'node:path';
 const root=resolve('dist'),mime={'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.json':'application/json','.webmanifest':'application/manifest+json','.svg':'image/svg+xml'};
 const server=createServer(async(req,res)=>{try{const u=new URL(req.url,'http://127.0.0.1');if(u.pathname==='/fixture.html'){res.setHeader('content-type','text/html');res.end('<!doctype html><title>Synthetic fixture</title>');return}const file=resolve(root,'.'+(u.pathname==='/'?'/index.html':u.pathname));if(!file.startsWith(root+sep))throw Error('Path');res.setHeader('content-type',mime[extname(file)]||'application/octet-stream');res.end(await readFile(file))}catch{res.statusCode=404;res.end('Not found')}});
-await new Promise(r=>server.listen(0,'127.0.0.1',r));const origin='http://127.0.0.1:'+server.address().port;
+await new Promise(r=>server.listen(0,'127.0.0.1',r));const origin='http://localhost:'+server.address().port;
 const browser=await chromium.launch({headless:true,args:['--no-sandbox']});
 try{
  const context=await browser.newContext({viewport:{width:393,height:873},acceptDownloads:true});
@@ -40,7 +40,7 @@ try{
  const {authenticatorId}=await cdp.send('WebAuthn.addVirtualAuthenticator',{options:{protocol:'ctap2',ctap2Version:'ctap2_1',transport:'internal',hasResidentKey:true,hasUserVerification:true,hasPrf:true,isUserVerified:true,automaticPresenceSimulation:true}});
  await page.evaluate(()=>document.getElementById('df43VaultDialog').showModal());
  await page.locator('#df43DevicePass').fill(pass);await page.locator('#df43VaultDevice').click();
- await page.waitForFunction(()=>document.getElementById('df43VaultInfo').textContent.includes('Geräteentsperrung eingerichtet'),undefined,{timeout:30000});
+ try{await page.waitForFunction(()=>document.getElementById('df43VaultInfo').textContent.includes('Geräteentsperrung eingerichtet'),undefined,{timeout:30000})}catch(e){console.error('WebAuthn fixture result:',await page.locator('#df43VaultInfo').textContent());throw e}
  await page.locator('#df43VaultClose').click();
  await page.evaluate(()=>void window.dayflowLock());await page.locator('#df43Unlock').waitFor({state:'visible',timeout:30000});
  await page.locator('#df43Profile').selectOption(proof.owner);
