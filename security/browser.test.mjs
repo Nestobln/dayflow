@@ -32,7 +32,7 @@ try{
  await page.evaluate(async()=>{window.dayflowStorage.setItem('df:securityFixture','persisted');await window.dayflowStorage.flush()});
  await page.evaluate(()=>void window.dayflowLock());await page.locator('#df43Unlock').waitFor({state:'visible',timeout:30000});
  await page.locator('#df43Profile').selectOption(proof.owner);
- await page.locator('#df43Pass').fill('incorrect synthetic pass');await page.locator('#df43Unlock').click();await page.waitForTimeout(1000);assert.equal(await page.locator('main').isVisible(),false);
+ await page.locator('#df43Pass').fill('incorrect synthetic pass');await page.locator('#df43Unlock').click();await page.waitForFunction(()=>document.getElementById('df43GateStatus').dataset.error==='true');assert.match(await page.locator('#df43GateStatus').textContent(),/Passphrase stimmt nicht/);assert.equal(await page.locator('main').isVisible(),false);assert.equal(await page.locator('#df43Pass').inputValue(),'incorrect synthetic pass');await page.locator('#df43ShowPass').check();assert.equal(await page.locator('#df43Pass').getAttribute('type'),'text');await page.locator('#df43ShowPass').uncheck();
  await page.locator('#df43Pass').fill(pass);await page.locator('#df43Unlock').click();await page.locator('main').waitFor({state:'visible',timeout:30000});
  assert.equal(await page.evaluate(()=>window.dayflowStorage.getItem('df:securityFixture')),'persisted');
  // Exercise real WebAuthn PRF in Chromium with a virtual platform authenticator.
