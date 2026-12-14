@@ -14,7 +14,7 @@ export async function exportProfile(repo,owner,vault,cryptoApi=globalThis.crypto
   const p=await repo.get('profiles',owner);if(!p||!validOwner(owner))throw Error('Unknown profile');
   const records=[],parts=[];
   for(const k of await repo.keys('records')){
-    const [u,n]=JSON.parse(k);if(u!==owner)continue;const e=await repo.get('records',k);
+    const [u,n]=JSON.parse(k);if(u!==owner||n.startsWith('auth/'))continue;const e=await repo.get('records',k);
     if(!e||!validName(n)||e.owner!==owner||e.record!==n||e.version!==1)throw Error('Invalid encrypted record');
     records.push({name:n,iv:arr(e.iv),length:e.ciphertext.byteLength,sha256:await sha(e.ciphertext,cryptoApi)});parts.push(e.ciphertext)
   }
@@ -32,7 +32,7 @@ export async function inspectArchive(file){
   const v=JSON.parse(dec.decode(await file.slice(4,4+h).arrayBuffer()));
   if(v.magic!==magic||!validOwner(v.owner)||v.profile?.version!==1||!Array.isArray(v.profile.salt)||v.profile.salt.length!==32||v.profile.salt.some(n=>!Number.isInteger(n)||n<0||n>255)||!Array.isArray(v.records)||v.records.length>10000)throw Error('Invalid backup format');
   const seen=new Set();let offset=4+h;
-  for(const r of v.records){if(!validName(r.name)||seen.has(r.name)||typeof r.sha256!=='string'||!/^[a-f0-9]{64}$/.test(r.sha256)||!Number.isSafeInteger(r.length)||r.length<16||!Array.isArray(r.iv)||r.iv.length!==12||r.iv.some(n=>!Number.isInteger(n)||n<0||n>255))throw Error('Invalid backup record');seen.add(r.name);r.offset=offset;offset+=r.length;if(offset>file.size)throw Error('Truncated backup')}
+  for(const r of v.records){if(!validName(r.name)||r.name.startsWith('auth/')||seen.has(r.name)||typeof r.sha256!=='string'||!/^[a-f0-9]{64}$/.test(r.sha256)||!Number.isSafeInteger(r.length)||r.length<16||!Array.isArray(r.iv)||r.iv.length!==12||r.iv.some(n=>!Number.isInteger(n)||n<0||n>255))throw Error('Invalid backup record');seen.add(r.name);r.offset=offset;offset+=r.length;if(offset>file.size)throw Error('Truncated backup')}
   if(offset!==file.size||!seen.has('local-storage')||!seen.has('photos'))throw Error('Incomplete backup');
   if(!v.manifest||!Array.isArray(v.manifest.iv)||v.manifest.iv.length!==12||v.manifest.iv.some(n=>!Number.isInteger(n)||n<0||n>255)||typeof v.manifest.ciphertext!=='string'||v.manifest.ciphertext.length>4*1024*1024)throw Error('Missing authenticated archive manifest');
   return v;
