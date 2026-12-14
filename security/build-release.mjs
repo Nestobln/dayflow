@@ -2,10 +2,11 @@ import {readFileSync,writeFileSync,mkdirSync,cpSync,rmSync,mkdtempSync} from 'no
 import {createHash} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import {tmpdir} from 'node:os';
-import {join,resolve} from 'node:path';
+import {join} from 'node:path';
+import {integrateVault} from './integrate-vault.mjs';
 const root=process.cwd(),dist=join(root,'dist'),tmp=mkdtempSync(join(tmpdir(),'dayflow-v43-'));
 const digest=(algorithm,bytes)=>createHash(algorithm).update(bytes).digest('base64');
-const packages=[{name:'@supabase/supabase-js',version:'2.49.4',paths:{'package/dist/umd/supabase.js':'supabase.js'}},{name:'pdfjs-dist',version:'4.10.38',paths:{'package/build/pdf.min.mjs':'pdf.min.mjs','package/build/pdf.worker.min.mjs':'pdf.worker.min.mjs'}}];
+const packages=[{name:'@supabase/supabase-js',version:'2.120.0',paths:{'package/dist/umd/supabase.js':'supabase.js'}},{name:'pdfjs-dist',version:'6.5.438',paths:{'package/build/pdf.min.mjs':'pdf.min.mjs','package/build/pdf.worker.min.mjs':'pdf.worker.min.mjs'}}];
 const manifest=[];
 try{
   rmSync(dist,{recursive:true,force:true});mkdirSync(join(dist,'vendor'),{recursive:true});
@@ -27,13 +28,20 @@ try{
   html=html.replaceAll('https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/','./vendor/');
   if(html.includes('cdn.jsdelivr.net'))throw Error('Unvendored runtime dependency');
   if(/\son[a-z]+\s*=/i.test(html.match(/<[^>]+>/g).filter(x=>!x.startsWith('<script')).join('\n')))throw Error('Inline event handler');
+  const integrated=integrateVault(html,readFileSync('security/boot-ui.html','utf8'),readFileSync('security/boot.css','utf8'),digest);
+  html=integrated.html;
+  for(const [name,source] of Object.entries(integrated.files))writeFileSync(join(dist,name),source);
+  const modules=['boot.mjs','vault.mjs','profile-vault.mjs','legacy-migration.mjs','archive.mjs'];
+  for(const name of modules)cpSync(join('security',name),join(dist,name));
   const hashes=[...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)].filter(m=>!/\bsrc=/.test(m[1])).map(m=>"'sha256-"+digest('sha256',m[2])+"'");
   const connect=["'self'","https://api.open-meteo.com","https://geocoding-api.open-meteo.com","https://bcbvbfqraqocnmdzyixc.supabase.co","https://ffwmjhsnznsefphkvndz.supabase.co","wss://bcbvbfqraqocnmdzyixc.supabase.co","wss://ffwmjhsnznsefphkvndz.supabase.co","https://commons.wikimedia.org","https://www.tagesschau.de","https://v6.vbb.transport.rest"];
   const csp=["default-src 'none'","script-src 'self' "+hashes.join(' '),"script-src-attr 'none'","style-src 'self' 'unsafe-inline'","img-src 'self' https: data: blob:","font-src 'self' data:","connect-src "+connect.join(' '),"media-src 'self' https: blob:","frame-src 'self' blob:","worker-src 'self' blob:","manifest-src 'self'","object-src 'none'","base-uri 'none'","form-action 'self'"].join('; ');
   html=html.replace('<meta charset="utf-8">','<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="'+csp+'"><meta name="referrer" content="no-referrer">');
   writeFileSync(join(dist,'index.html'),html);
   for(const name of ['icon.svg','manifest.webmanifest'])cpSync(name,join(dist,name));
-  const sw=readFileSync('sw.js','utf8').replace('dayflow-shell-v42','dayflow-shell-v43').replace("'./manifest.webmanifest']","'./manifest.webmanifest','./vendor/supabase.js','./vendor/pdf.min.mjs','./vendor/pdf.worker.min.mjs']").replace("if(e.request.mode!=='navigate'||!e.request.url.startsWith(self.registration.scope))return;","if(!e.request.url.startsWith(self.registration.scope))return;if(e.request.mode!=='navigate'){const u=new URL(e.request.url);if(u.pathname.startsWith(new URL('vendor/',self.registration.scope).pathname))e.respondWith(caches.match(e.request).then(r=>r||fetch(e.request)));return;}");
+  const assets=['./','./index.html','./icon.svg','./manifest.webmanifest','./vendor/supabase.js','./vendor/pdf.min.mjs','./vendor/pdf.worker.min.mjs',...modules.map(n=>'./'+n),...Object.keys(integrated.files).map(n=>'./'+n)];
+  const cacheVersion='dayflow-shell-v43-'+createHash('sha256').update(html+Object.values(integrated.files).join('')).digest('hex').slice(0,16);
+  const sw="const CACHE="+JSON.stringify(cacheVersion)+",ASSETS="+JSON.stringify(assets)+";self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS)).then(()=>self.skipWaiting())));self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('dayflow-shell-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));self.addEventListener('fetch',e=>{if(e.request.method!=='GET'||!e.request.url.startsWith(self.registration.scope))return;if(e.request.mode==='navigate'){e.respondWith(fetch(e.request,{cache:'no-store'}).catch(()=>caches.open(CACHE).then(c=>c.match('./index.html'))));return}if(ASSETS.some(x=>new URL(x,self.registration.scope).href===e.request.url))e.respondWith(caches.open(CACHE).then(c=>c.match(e.request)).then(r=>r||fetch(e.request)))})";
   writeFileSync(join(dist,'sw.js'),sw);writeFileSync(join(dist,'vendor-integrity.json'),JSON.stringify(manifest,null,2));writeFileSync(join(dist,'.nojekyll'),'');
-  console.log('Release candidate built; '+hashes.length+' inline script hashes; '+manifest.length+' locally hosted assets.');
+  console.log('Release candidate built; '+integrated.appScripts.length+' gated scripts; '+hashes.length+' inline script hashes; '+manifest.length+' locally hosted assets.');
 }finally{rmSync(tmp,{recursive:true,force:true})}
