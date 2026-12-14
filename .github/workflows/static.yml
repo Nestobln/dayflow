@@ -22,8 +22,12 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # Single deploy job since we're just deploying
+  verify:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/security-checks.yml
   deploy:
+    needs: verify
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -33,15 +37,13 @@ jobs:
         uses: actions/checkout@v4
       - name: Verify security release approval
         run: node -e "if (!require('./security/release-approved.json').approved) { console.error('Security release not approved'); process.exit(1) }"
-      - name: Run security checks
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build checked release
         run: |
-          node --test security/vault.test.mjs security/profile-vault.test.mjs
-          node security/check-release.mjs
           node security/build-release.mjs
           node security/check-release.mjs --built
-          npm install --no-save --ignore-scripts playwright@1.58.2
-          npx playwright install --with-deps chromium
-          node security/browser.test.mjs
       - name: Setup Pages
         uses: actions/configure-pages@v5
       - name: Upload artifact
