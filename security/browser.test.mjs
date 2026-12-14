@@ -42,7 +42,7 @@ try{
  await page.evaluate(()=>void window.dayflowLock());await page.locator('#df43Unlock').waitFor({state:'visible',timeout:30000});
  await page.locator('#df43Profile').selectOption(proof.owner);
  await page.locator('#df43Pass').fill(pass);await page.locator('#df43Unlock').click();await page.locator('main').waitFor({state:'visible',timeout:30000});
- await page.evaluate(()=>navigator.serviceWorker.ready);await page.waitForFunction(()=>!!navigator.serviceWorker.controller,{timeout:30000});
+ await page.waitForFunction(()=>!!navigator.serviceWorker.controller,undefined,{timeout:30000});
  await context.setOffline(true);
  await page.evaluate(()=>void window.dayflowLock());await page.locator('#df43Unlock').waitFor({state:'visible',timeout:30000});
  await page.locator('#df43Profile').selectOption(proof.owner);await page.locator('#df43Pass').fill(pass);await page.locator('#df43Unlock').click();await page.locator('main').waitFor({state:'visible',timeout:30000});
