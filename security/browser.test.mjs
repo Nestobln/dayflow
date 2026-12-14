@@ -64,4 +64,41 @@ try{
  console.log('Browser migration, encrypted photo/PDF, locking, wrong password, account switch, PDF engine and offline startup passed. Page errors:',errors);
  assert.deepEqual(errors,[]);
  await context.close();
+ // Regression: an existing signed-in cloud account with legacy local data, as on Android.
+ // All cloud responses are synthetic and intercepted; never contact the real account.
+ const cloud=await browser.newContext({viewport:{width:393,height:873},serviceWorkers:'block'});
+ const owner='00000000-0000-4000-8000-000000000043',project='https://bcbvbfqraqocnmdzyixc.supabase.co';
+ const user={id:owner,aud:'authenticated',role:'authenticated',email:'fixture@example.invalid',app_metadata:{},user_metadata:{},created_at:'2026-01-01T00:00:00Z',factors:[]};
+ const encode=o=>Buffer.from(JSON.stringify(o)).toString('base64url'),exp=Math.floor(Date.now()/1000)+3600;
+ const token=encode({alg:'HS256',typ:'JWT'})+'.'+encode({sub:owner,role:'authenticated',aal:'aal1',exp,iat:exp-3600,session_id:owner})+'.fixture';
+ const session={access_token:token,refresh_token:'fixture-refresh',expires_at:exp,expires_in:3600,token_type:'bearer',user};
+ await cloud.route('**/*',async route=>{
+  const u=new URL(route.request().url());if(u.origin===origin)return route.continue();
+  if(u.origin!==project)return route.abort();
+  const response=(json,status=200)=>route.fulfill({status,contentType:'application/json',headers:{'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'*','Access-Control-Allow-Methods':'GET,POST,OPTIONS'},body:JSON.stringify(json)});
+  if(route.request().method()==='OPTIONS')return response({});
+  if(u.pathname==='/auth/v1/user')return response(user);
+  if(u.pathname==='/auth/v1/token')return response(session);
+  if(u.pathname.startsWith('/functions/v1/'))return response({connected:false,events:[],items:[],articles:[]});
+  if(u.pathname.startsWith('/rest/v1/'))return response([]);
+  return response({});
+ });
+ const cp=await cloud.newPage();cp.on('dialog',d=>d.accept());const cloudErrors=[];cp.on('pageerror',e=>cloudErrors.push(e.message));
+ await cp.goto(origin+'/fixture.html');
+ await cp.evaluate(({session})=>{localStorage.setItem('sb-bcbvbfqraqocnmdzyixc-auth-token',JSON.stringify(session));localStorage.setItem('df:wealth',JSON.stringify([{date:'2026-01-01',amount:54321}]));},{session});
+ await cp.goto(origin+'/index.html');
+ await cp.locator('#df43Account').filter({hasText:'fixture@example.invalid'}).waitFor({state:'visible',timeout:30000});
+ await cp.locator('#df43Pass').fill(pass);await cp.locator('#df43PassConfirm').fill(pass);await cp.locator('#df43ClaimInput').check();await cp.locator('#df43Unlock').click();
+ await cp.locator('#df43Migration').waitFor({state:'visible',timeout:30000});await cp.locator('#df43Keep').click();
+ try{await cp.locator('main').waitFor({state:'visible',timeout:30000})}catch(e){console.error('Cloud fixture startup:',await cp.locator('#df43GateStatus').textContent(),cloudErrors);throw e}
+ assert.equal(await cp.evaluate(()=>window.dayflowVaultOwner),owner);
+ assert.ok((await cp.evaluate(()=>window.dayflowStorage.getItem('df:wealth'))).includes('54321'));
+ await cp.evaluate(()=>void window.dayflowLock());await cp.locator('#df43Unlock').waitFor({state:'visible',timeout:30000});
+ await cp.locator('#df43Pass').fill(pass);await cp.locator('#df43Unlock').click();
+ try{await cp.locator('main').waitFor({state:'visible',timeout:30000})}catch(e){console.error('Cloud fixture retry:',await cp.locator('#df43GateStatus').textContent(),cloudErrors);throw e}
+ assert.equal(await cp.evaluate(()=>window.dayflowVaultOwner),owner);
+ assert.ok((await cp.evaluate(()=>window.dayflowStorage.getItem('df:wealth'))).includes('54321'));
+ assert.deepEqual(cloudErrors,[]);
+ console.log('Existing signed-in account migration and unlock after reload passed.');
+ await cloud.close();
 }finally{await browser.close();await new Promise(r=>server.close(r))}
