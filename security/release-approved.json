@@ -1,8 +1,9 @@
 {
   "approved": true,
-  "reason": "User expressly requested removing mandatory vault after lockout. Preserve encrypted V43 data for optional recovery, retain all other existing server security policies and CSP; no automatic deletion or plaintext conversion. Normal local storage restored by design. Full security pipeline must pass before deployment.",
+  "reason": "User-requested security improvements without mandatory vault. Preserve current local and cloud data; scope local account access without encryption. Full security pipeline must pass.",
   "remaining": [
-    "Verify user's existing local and cloud data on actual device",
-    "Hosted password minimum dashboard setting remains manual"
+    "User enrollment/verification of TOTP",
+    "Server-side minimum password length 12 in Auth dashboard",
+    "Real device account-workspace verification"
   ]
 }
