@@ -1,6 +1,8 @@
 name: DAYFLOW security checks
 on:
   workflow_call:
+  schedule:
+    - cron: '15 5 * * 1'
   pull_request:
   push:
     branches: [main, 'feature/v43-security-hardening']
