@@ -32,7 +32,7 @@ try {
  const proof=await page.evaluate(async()=>{const {readLegacyFiles}=await import('/legacy-migration.mjs');const f=await readLegacyFiles();return {photo:[...new Uint8Array(await f.photos[0].arrayBuffer())],pdf:await f.tickets[0].pdf.text(),layout:localStorage.getItem('df:noteLayout')}});
  assert.deepEqual(proof.photo,[0,2,255]);assert.equal(proof.pdf,'%PDF-fake');assert.equal(proof.layout,'grid');
  await page.locator('#replace').click();await page.waitForFunction(()=>localStorage.getItem('df:wealth').includes('54321'));
- assert.ok(await page.evaluate(()=>Object.keys(localStorage).some(k=>k.startsWith('df44:before-restore:'))));
+ assert.ok(await page.evaluate(()=>Object.keys(localStorage).some(k=>k.startsWith('df:backup-before-v44-restore:'))));
  await page.goto(origin+'/index.html');await page.locator('main').waitFor({state:'visible'});
  assert.ok((await page.evaluate(()=>localStorage.getItem('df:wealth'))).includes('54321'));
  assert.equal(await page.locator('#df43Gate').count(),0);
@@ -62,4 +62,31 @@ try {
  assert.deepEqual(errors,[]);
  console.log('V44 normal startup, old data preservation, optional encrypted recovery, conflict handling and offline restart passed.');
  await context.close();
+ // Existing associated account, a second account, and the logged-out workspace.
+ // Use synthetic offline identities so no personal account or cloud data is accessed.
+ const scopeContext=await browser.newContext({viewport:{width:393,height:873},serviceWorkers:'block'});
+ await scopeContext.route('**/*',r=>r.request().url().startsWith(origin)?r.continue():r.abort());
+ const sp=await scopeContext.newPage(),scopeErrors=[];sp.on('pageerror',e=>scopeErrors.push(e.message));
+ const A='00000000-0000-4000-8000-000000000043',B='00000000-0000-4000-8000-000000000044';
+ await sp.goto(origin+'/fixture.html');
+ await sp.evaluate(A=>{localStorage.setItem('df43:legacy-owner',A);localStorage.setItem('df46:workspace-owner',A);localStorage.setItem('df:wealth',JSON.stringify([{id:'original',date:'2026-01-01',amount:54321}]));localStorage.setItem('df:notes',JSON.stringify([{id:'old-note',title:'Private fixture A',html:'<p>Test</p>'}]));},A);
+ await sp.goto(origin+'/index.html');await sp.locator('main').waitFor({state:'visible'});
+ assert.equal(await sp.evaluate(()=>window.dayflowWorkspace.owner),A);
+ assert.equal(await sp.evaluate(()=>window.dayflowWealthLatest().amount),54321);
+ assert.equal(await sp.evaluate(()=>window.dayflowWorkspace.dbName('dayflow-ticket-wallet')),'dayflow-ticket-wallet');
+ await sp.goto(origin+'/fixture.html');await sp.evaluate(B=>localStorage.setItem('df46:workspace-owner',B),B);await sp.goto(origin+'/index.html');await sp.locator('main').waitFor({state:'visible'});
+ assert.equal(await sp.evaluate(()=>window.dayflowWorkspace.owner),B);
+ assert.equal(await sp.evaluate(()=>window.dayflowWealthLatest()),null);
+ assert.ok(!(await sp.evaluate(()=>window.dayflowWorkspace.storage.getItem('df:notes')||'')).includes('Private fixture A'));
+ assert.notEqual(await sp.evaluate(()=>window.dayflowWorkspace.dbName('dayflow-ticket-wallet')),'dayflow-ticket-wallet');
+ await sp.evaluate(()=>window.dayflowSaveAccounts('2026-01-01',{trade:1,dkb:2,oskar:3,cash:4}));
+ assert.equal(await sp.evaluate(()=>window.dayflowWealthLatest().amount),10);
+ await sp.goto(origin+'/fixture.html');await sp.evaluate(A=>localStorage.setItem('df46:workspace-owner',A),A);await sp.goto(origin+'/index.html');await sp.locator('main').waitFor({state:'visible'});
+ assert.equal(await sp.evaluate(()=>window.dayflowWealthLatest().amount),54321);
+ await sp.goto(origin+'/fixture.html');await sp.evaluate(()=>localStorage.setItem('df46:workspace-owner','guest'));await sp.goto(origin+'/index.html');await sp.locator('main').waitFor({state:'visible'});
+ assert.equal(await sp.evaluate(()=>window.dayflowWealthLatest()),null);
+ assert.equal(await sp.locator('#df43Gate').count(),0);
+ assert.deepEqual(scopeErrors,[]);
+ console.log('V46 browser: existing local data preserved, distinct account workspaces and signed-out mode verified, no vault.');
+ await scopeContext.close();
 }finally{await browser.close();await new Promise(r=>server.close(r))}

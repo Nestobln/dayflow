@@ -1,6 +1,8 @@
 name: DAYFLOW security checks
 on:
   workflow_call:
+  schedule:
+    - cron: '15 5 * * 1'
   pull_request:
   push:
     branches: [main, 'feature/v43-security-hardening']
@@ -15,7 +17,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test security/vault.test.mjs security/profile-vault.test.mjs
+      - run: node --test security/vault.test.mjs security/profile-vault.test.mjs security/workspace-v46.test.mjs
       - run: node security/check-release.mjs
       - run: node security/build-release.mjs
       - name: Record reviewed vendor package digests
