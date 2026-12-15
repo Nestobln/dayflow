@@ -12,6 +12,8 @@ assert.ok(html.includes('Mindestens 12 Zeichen'));
 assert.ok(html.includes('client.auth.mfa.verify'));
 if(process.argv.includes('--built')){
  const output=readFileSync('dist/index.html','utf8');
+ assert.ok(!output.includes('id="df43Gate"')&&!output.includes('src="./boot.mjs"'),'Mandatory vault must not block startup');
+ assert.ok(output.includes('./recover-v44.html'),'Optional recovery link missing');
  const csp=output.match(/http-equiv="Content-Security-Policy" content="([^"]+)"/)?.[1];
  assert.ok(csp&&csp.includes("script-src-attr 'none'")&&csp.includes("object-src 'none'"));
  const rule=csp.split('; ').find(x=>x.startsWith('script-src '));
