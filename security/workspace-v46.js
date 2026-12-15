@@ -7,6 +7,7 @@ const modeKey=owner?'df46:workspace-mode:'+owner:null,mode=modeKey?native.getIte
 const legacy=owner?owner===legacyOwner&&mode!=='separate':!legacyOwner;
 const prefix=legacy?'':'df46:'+(owner||'guest')+':';
 const isApp=k=>typeof k==='string'&&k.startsWith('df:');
+const hasLegacyData=Array.from({length:native.length},(_,i)=>native.key(i)).some(k=>isApp(k)&&k!=='df:even-auth');
 function keys(){const result=[];for(let i=0;i<native.length;i++){const k=native.key(i);if(k!==null&&k.startsWith(prefix)&&isApp(k.slice(prefix.length)))result.push(k.slice(prefix.length))}return result}
 let switching=false;
 function physical(k){k=String(k);if(!isApp(k))throw Error('Ungültiger lokaler Speicherschlüssel');return prefix+k}
@@ -19,6 +20,6 @@ function adopt(uid){if(!canAdopt(uid))throw Error('Lokale Altdaten sind bereits 
 function canSwitch(uid){return valid(uid)&&uid===owner&&legacyOwner===uid&&Array.from({length:native.length},(_,i)=>native.key(i)).some(k=>k?.startsWith('df46:'+uid+':df:'))}
 function changeMode(uid){if(!canSwitch(uid))throw Error('Kein alternativer Datenstand.');if(legacy)native.setItem(modeKey,'separate');else native.removeItem(modeKey);switchTo(uid)}
 function guard(uid){if(switching||uid!==owner)throw Error('Kontowechsel läuft. Bitte DAYFLOW neu laden.')}
-window.dayflowWorkspace=Object.freeze({storage,owner,legacy,dbName,evenKey:legacy?'df:even-auth':prefix+'df:even-auth',canAdopt,adopt,canSwitch,changeMode,authChanged,guard});
+window.dayflowWorkspace=Object.freeze({storage,owner,legacy,hasLegacyData,dbName,evenKey:legacy?'df:even-auth':prefix+'df:even-auth',canAdopt,adopt,canSwitch,changeMode,authChanged,guard});
 window.addEventListener('storage',e=>{if([authKey,ownerKey,legacyKey,modeKey].includes(e.key)){const uid=cached();if(uid!==owner||native.getItem(legacyKey)!==legacyOwner||(modeKey&&native.getItem(modeKey)!==mode)){switching=true;location.reload()}}});
 })();
