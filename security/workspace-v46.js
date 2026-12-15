@@ -4,7 +4,8 @@ const valid=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-
 function cached(){try{const v=JSON.parse(native.getItem(authKey)||'null');return valid(v?.user?.id)?v.user.id:null}catch{return null}}
 const legacyOwner=native.getItem(legacyKey),last=native.getItem(ownerKey),owner=cached()||(valid(last)?last:null);
 const modeKey=owner?'df46:workspace-mode:'+owner:null,mode=modeKey?native.getItem(modeKey):null;
-const legacy=owner?owner===legacyOwner&&mode!=='separate':!legacyOwner;
+const unassigned=x=>!x||/^offline-[a-zA-Z0-9_-]+$/.test(x);
+const legacy=owner?owner===legacyOwner&&mode!=='separate':unassigned(legacyOwner);
 const prefix=legacy?'':'df46:'+(owner||'guest')+':';
 const isApp=k=>typeof k==='string'&&k.startsWith('df:');
 const hasLegacyData=Array.from({length:native.length},(_,i)=>native.key(i)).some(k=>isApp(k)&&k!=='df:even-auth');
@@ -15,7 +16,7 @@ const storage={get length(){return keys().length},key(i){return keys()[i]??null}
 const dbName=name=>legacy?name:name+'-v46-'+(owner||'guest');
 function switchTo(uid){if(uid!==null&&!valid(uid))return;native.setItem(ownerKey,uid||'guest');if(uid===owner&&native.getItem(legacyKey)===legacyOwner&&(!modeKey||native.getItem(modeKey)===mode))return;switching=true;location.reload()}
 function authChanged(event,session){const uid=session?.user?.id;if(valid(uid))switchTo(uid);else if(event==='SIGNED_OUT')switchTo(null)}
-function canAdopt(uid){return valid(uid)&&uid===owner&&!native.getItem(legacyKey)&&!legacy}
+function canAdopt(uid){return valid(uid)&&uid===owner&&unassigned(native.getItem(legacyKey))&&!legacy}
 function adopt(uid){if(!canAdopt(uid))throw Error('Lokale Altdaten sind bereits zugeordnet oder das Konto ist nicht bestätigt.');native.setItem(legacyKey,uid);native.removeItem(modeKey);switchTo(uid)}
 function canSwitch(uid){return valid(uid)&&uid===owner&&legacyOwner===uid&&Array.from({length:native.length},(_,i)=>native.key(i)).some(k=>k?.startsWith('df46:'+uid+':df:'))}
 function changeMode(uid){if(!canSwitch(uid))throw Error('Kein alternativer Datenstand.');if(legacy)native.setItem(modeKey,'separate');else native.removeItem(modeKey);switchTo(uid)}
