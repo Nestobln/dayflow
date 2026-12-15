@@ -1,13 +1,8 @@
 {
   "approved": true,
-  "reason": "User-requested staged rollout after complete automated tests and physical-device 4/4 verification; migration preserves originals unless explicitly cleaned. New commits require full green CI. Production account integration and hosted password minimum require separate verification.",
-  "testedCommit": "93b147bdce72c0a76b931223cc409a30a10a5240",
-  "testRun": 49412923090,
-  "manualDeviceTest": "4/4 passed, user screenshot 2026-12-14",
+  "reason": "User expressly requested removing mandatory vault after lockout. Preserve encrypted V43 data for optional recovery, retain all other existing server security policies and CSP; no automatic deletion or plaintext conversion. Normal local storage restored by design. Full security pipeline must pass before deployment.",
   "remaining": [
-    "Live-account TOTP/recovery and integrations",
-    "Real local data migration review",
-    "Hosted email password minimum 12",
-    "Assistant rollout after new frontend deployment"
+    "Verify user's existing local and cloud data on actual device",
+    "Hosted password minimum dashboard setting remains manual"
   ]
 }
