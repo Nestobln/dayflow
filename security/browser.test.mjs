@@ -32,7 +32,7 @@ try {
  const proof=await page.evaluate(async()=>{const {readLegacyFiles}=await import('/legacy-migration.mjs');const f=await readLegacyFiles();return {photo:[...new Uint8Array(await f.photos[0].arrayBuffer())],pdf:await f.tickets[0].pdf.text(),layout:localStorage.getItem('df:noteLayout')}});
  assert.deepEqual(proof.photo,[0,2,255]);assert.equal(proof.pdf,'%PDF-fake');assert.equal(proof.layout,'grid');
  await page.locator('#replace').click();await page.waitForFunction(()=>localStorage.getItem('df:wealth').includes('54321'));
- assert.ok(await page.evaluate(()=>Object.keys(localStorage).some(k=>k.startsWith('df44:before-restore:'))));
+ assert.ok(await page.evaluate(()=>Object.keys(localStorage).some(k=>k.startsWith('df:backup-before-v44-restore:'))));
  await page.goto(origin+'/index.html');await page.locator('main').waitFor({state:'visible'});
  assert.ok((await page.evaluate(()=>localStorage.getItem('df:wealth'))).includes('54321'));
  assert.equal(await page.locator('#df43Gate').count(),0);
