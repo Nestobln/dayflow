@@ -37,6 +37,26 @@ try {
  assert.ok((await page.evaluate(()=>localStorage.getItem('df:wealth'))).includes('54321'));
  assert.equal(await page.locator('#df43Gate').count(),0);
  await page.evaluate(async()=>{const {openRepository,unlockProfile,encryptedRecords}=await import('/profile-vault.mjs');const r=await openRepository(),v=encryptedRecords(r,'offline-test-44',await unlockProfile(r,'offline-test-44','synthetic local vault 2026'));if(!(await v.read('local-storage'))['df:wealth'].includes('54321'))throw Error('Encrypted original changed');v.lock();r.close()});
+
+ // V45: a complete entry persists before clearing; incomplete/failed saves stay editable.
+ const fields=['trade','dkb','oskar','cash'],field=k=>page.locator('#wealthAccount-'+k);
+ const openEntry=async()=>{await page.evaluate(()=>{document.getElementById('wealthEntryPanel').open=true});await field('trade').waitFor({state:'visible'})};
+ const assertEmpty=async()=>{for(const k of fields)assert.equal(await field(k).inputValue(),'')};
+ const fillAmounts=async values=>{for(let i=0;i<fields.length;i++)await field(fields[i]).fill(String(values[i]))};
+ const clickSave=()=>page.locator('#wealthAccountsForm button[type=submit]').click();
+ await openEntry();await assertEmpty();
+ await field('trade').fill('1000');await page.evaluate(()=>document.getElementById('wealthEntryPanel').open=false);await openEntry();assert.equal(await field('trade').inputValue(),'1000');
+ await fillAmounts([1000,2000,3000,0]);const entryDate=await page.locator('#wealthAccountsDate').inputValue();
+ await clickSave();await page.waitForFunction(()=>document.getElementById('wealthAutoStatus').textContent.includes('Eingabefelder geleert'));await assertEmpty();
+ const saved=()=>page.evaluate(date=>window.dayflowWealthRows().find(x=>x.date===date),entryDate);
+ assert.equal((await saved()).amount,6000);assert.equal((await saved()).accounts.cash,0);
+ await page.evaluate(()=>{document.getElementById('wealthEntryPanel').open=false;window.dayflowRenderAccounts()});await openEntry();await assertEmpty();
+ await page.evaluate(date=>window.dayflowEditAccounts(window.dayflowWealthRows().find(x=>x.date===date)),entryDate);
+ assert.equal(await field('trade').inputValue(),'1000');await field('trade').fill('1100');await field('dkb').fill('2200');assert.equal(await field('trade').inputValue(),'1100');await clickSave();await assertEmpty();assert.equal((await saved()).amount,6300);
+ await fillAmounts([1,2,3,-4]);await page.evaluate(()=>{window.originalWealthSave=window.dayflowSaveAccounts;window.dayflowSaveAccounts=()=>{throw Error('Synthetic storage failure')}});await clickSave();assert.equal(await field('trade').inputValue(),'1');assert.equal(await field('cash').inputValue(),'-4');assert.equal((await saved()).amount,6300);
+ await page.evaluate(()=>{window.dayflowSaveAccounts=window.originalWealthSave;delete window.originalWealthSave;document.getElementById('wealthEntryPanel').open=false});await page.waitForFunction(()=>document.getElementById('wealthAutoStatus').textContent.includes('Eingabefelder geleert'));await openEntry();await assertEmpty();assert.equal((await saved()).amount,2);
+ await page.reload();await page.locator('main').waitFor({state:'visible'});await openEntry();await assertEmpty();assert.equal((await saved()).amount,2);
+ console.log('V45 wealth: blank new form, retained incomplete and failed input, saved then cleared, history edit, auto-save on close, persistence after reload passed.');
  await page.waitForFunction(()=>!!navigator.serviceWorker.controller,undefined,{timeout:30000});
  await context.setOffline(true);await page.reload();await page.locator('main').waitFor({state:'visible',timeout:30000});assert.equal(await page.locator('#df43Gate').count(),0);
  assert.deepEqual(errors,[]);
