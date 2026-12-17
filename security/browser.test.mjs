@@ -38,6 +38,31 @@ try {
  assert.equal(await page.locator('#df43Gate').count(),0);
  await page.evaluate(async()=>{const {openRepository,unlockProfile,encryptedRecords}=await import('/profile-vault.mjs');const r=await openRepository(),v=encryptedRecords(r,'offline-test-44',await unlockProfile(r,'offline-test-44','synthetic local vault 2026'));if(!(await v.read('local-storage'))['df:wealth'].includes('54321'))throw Error('Encrypted original changed');v.lock();r.close()});
 
+ // V48: wealth is finance-only, including expanded and layout-editing views.
+ const wealthTile=page.locator('#dashboard > [data-key="wealth"]');
+ const tab=area=>page.locator('#df40Nav button[data-area="'+area+'"]');
+ assert.equal(await wealthTile.count(),1);
+ assert.equal(await wealthTile.isVisible(),false);
+ await page.locator('#df40More').click();
+ assert.equal(await wealthTile.isVisible(),false);
+ assert.equal(await page.locator('#dayflowQuickNav [data-tile-jump="wealth"]').count(),0);
+ await page.evaluate(()=>document.getElementById('dashboard').classList.add('editing'));
+ assert.equal(await wealthTile.isVisible(),false);
+ await page.evaluate(()=>document.getElementById('dashboard').classList.remove('editing'));
+ await page.locator('#df40More').click();
+ await tab('finance').click();
+ await wealthTile.waitFor({state:'visible'});
+ assert.equal(await page.evaluate(()=>location.hash),'#finanzen');
+ for(const area of ['plan','services','home']){
+   await tab(area).click();
+   assert.equal(await wealthTile.isVisible(),false);
+ }
+ assert.equal(await page.evaluate(()=>window.dayflowOpenVoiceView('wealth')),true);
+ await wealthTile.waitFor({state:'visible'});
+ assert.equal(await page.evaluate(()=>location.hash),'#finanzen');
+ assert.equal(await page.evaluate(()=>window.dayflowWealthLatest().amount),54321);
+ console.log('V48 finance-only wealth: normal, expanded, editing, other tabs and voice navigation passed.');
+
  // V45: a complete entry persists before clearing; incomplete/failed saves stay editable.
  const fields=['trade','dkb','oskar','cash'],field=k=>page.locator('#wealthAccount-'+k);
  const openEntry=async()=>{await page.evaluate(()=>{document.getElementById('wealthEntryPanel').open=true});await field('trade').waitFor({state:'visible'})};
