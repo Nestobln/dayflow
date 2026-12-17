@@ -16,9 +16,9 @@ try {
   const {openRepository,createProfile,encryptedRecords}=await import('/profile-vault.mjs');
   const {encryptedFiles}=await import('/legacy-migration.mjs');
   const repo=await openRepository(),owner='offline-test-44',key=await createProfile(repo,owner,'synthetic local vault 2026'),v=encryptedRecords(repo,owner,key);
-  await v.write('local-storage',{'df:wealth':JSON.stringify([{date:'2026-01-01',amount:54321}]),'df:noteLayout':'grid'});
+  await v.write('local-storage',{'df:wealth':JSON.stringify([{id:'restored-wealth',date:'2026-01-01',amount:54321}]),'df:noteLayout':'grid'});
   const f=encryptedFiles(v);await f.savePhotos([new File([new Uint8Array([0,2,255])],'fixture.jpg',{type:'image/jpeg',lastModified:123})]);await f.ticketOp('readwrite',x=>x.add({id:'ticket-test',title:'Synthetic only',hash:'abc',pdf:new Blob(['%PDF-fake'],{type:'application/pdf'}),category:'Bahn',created:1,analysisVersion:2}));
-  v.lock();repo.close();localStorage.setItem('df:wealth',JSON.stringify([{date:'2026-01-01',amount:12345}]));
+  v.lock();repo.close();localStorage.setItem('df:wealth',JSON.stringify([{id:'legacy-wealth',date:'2026-01-01',amount:12345}]));
  });
  await page.goto(origin+'/index.html');await page.locator('main').waitFor({state:'visible',timeout:30000});
  assert.equal(await page.locator('#df43Gate').count(),0);
