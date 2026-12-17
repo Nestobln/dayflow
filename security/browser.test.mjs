@@ -16,9 +16,9 @@ try {
   const {openRepository,createProfile,encryptedRecords}=await import('/profile-vault.mjs');
   const {encryptedFiles}=await import('/legacy-migration.mjs');
   const repo=await openRepository(),owner='offline-test-44',key=await createProfile(repo,owner,'synthetic local vault 2026'),v=encryptedRecords(repo,owner,key);
-  await v.write('local-storage',{'df:wealth':JSON.stringify([{date:'2026-01-01',amount:54321}]),'df:noteLayout':'grid'});
+  await v.write('local-storage',{'df:wealth':JSON.stringify([{id:'restored-wealth',date:'2026-01-01',amount:54321}]),'df:noteLayout':'grid'});
   const f=encryptedFiles(v);await f.savePhotos([new File([new Uint8Array([0,2,255])],'fixture.jpg',{type:'image/jpeg',lastModified:123})]);await f.ticketOp('readwrite',x=>x.add({id:'ticket-test',title:'Synthetic only',hash:'abc',pdf:new Blob(['%PDF-fake'],{type:'application/pdf'}),category:'Bahn',created:1,analysisVersion:2}));
-  v.lock();repo.close();localStorage.setItem('df:wealth',JSON.stringify([{date:'2026-01-01',amount:12345}]));
+  v.lock();repo.close();localStorage.setItem('df:wealth',JSON.stringify([{id:'legacy-wealth',date:'2026-01-01',amount:12345}]));
  });
  await page.goto(origin+'/index.html');await page.locator('main').waitFor({state:'visible',timeout:30000});
  assert.equal(await page.locator('#df43Gate').count(),0);
@@ -37,6 +37,31 @@ try {
  assert.ok((await page.evaluate(()=>localStorage.getItem('df:wealth'))).includes('54321'));
  assert.equal(await page.locator('#df43Gate').count(),0);
  await page.evaluate(async()=>{const {openRepository,unlockProfile,encryptedRecords}=await import('/profile-vault.mjs');const r=await openRepository(),v=encryptedRecords(r,'offline-test-44',await unlockProfile(r,'offline-test-44','synthetic local vault 2026'));if(!(await v.read('local-storage'))['df:wealth'].includes('54321'))throw Error('Encrypted original changed');v.lock();r.close()});
+
+ // V48: wealth is finance-only, including expanded and layout-editing views.
+ const wealthTile=page.locator('#dashboard > [data-key="wealth"]');
+ const tab=area=>page.locator('#df40Nav button[data-area="'+area+'"]');
+ assert.equal(await wealthTile.count(),1);
+ assert.equal(await wealthTile.isVisible(),false);
+ await page.locator('#df40More').click();
+ assert.equal(await wealthTile.isVisible(),false);
+ assert.equal(await page.locator('#dayflowQuickNav [data-tile-jump="wealth"]').count(),0);
+ await page.evaluate(()=>document.getElementById('dashboard').classList.add('editing'));
+ assert.equal(await wealthTile.isVisible(),false);
+ await page.evaluate(()=>document.getElementById('dashboard').classList.remove('editing'));
+ await page.locator('#df40More').click();
+ await tab('finance').click();
+ await wealthTile.waitFor({state:'visible'});
+ assert.equal(await page.evaluate(()=>location.hash),'#finanzen');
+ for(const area of ['plan','services','home']){
+   await tab(area).click();
+   assert.equal(await wealthTile.isVisible(),false);
+ }
+ assert.equal(await page.evaluate(()=>window.dayflowOpenVoiceView('wealth')),true);
+ await wealthTile.waitFor({state:'visible'});
+ assert.equal(await page.evaluate(()=>location.hash),'#finanzen');
+ assert.equal(await page.evaluate(()=>window.dayflowWealthLatest().amount),54321);
+ console.log('V48 finance-only wealth: normal, expanded, editing, other tabs and voice navigation passed.');
 
  // V45: a complete entry persists before clearing; incomplete/failed saves stay editable.
  const fields=['trade','dkb','oskar','cash'],field=k=>page.locator('#wealthAccount-'+k);
