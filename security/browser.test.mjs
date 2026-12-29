@@ -90,7 +90,7 @@ try {
  await page.evaluate(()=>{
    window.__foodScanOriginalFetch=window.fetch;
    window.__foodScanOriginalClient=window.dayflowCloudClient;
-   window.dayflowCloudClient={auth:{getSession:async()=>({data:{session:{user:{id:window.dayflowWorkspace.owner},access_token:'synthetic-fixture'}}})}};
+   window.dayflowCloudClient={auth:{getSession:async()=>({data:{session:{user:{id:window.dayflowWorkspace.owner},access_token:'synthetic-fixture'}}}),onAuthStateChange:()=>({data:{subscription:{unsubscribe(){}}}})}};
    window.fetch=async (url,options)=>{
      if(String(url).includes('/functions/v1/dayflow-food-scan')){
        window.__foodScanMockProof={original:document.getElementById('fsPhoto').getAttribute('src'),input:document.getElementById('fsGalleryInput').value,action:JSON.parse(options.body).action};
