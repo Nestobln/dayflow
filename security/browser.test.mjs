@@ -63,8 +63,35 @@ try {
  assert.equal(await page.evaluate(()=>window.dayflowWealthLatest().amount),54321);
  console.log('V48 finance-only wealth: normal, expanded, editing, other tabs and voice navigation passed.');
 
+ // Food diary home widget: empty data, native layout controls, navigation, illustration and design switching.
+ const nutrition=page.locator('#dashboard > [data-key="nutrition"]');
+ assert.equal(await nutrition.isVisible(),false);await tab('home').click();await nutrition.waitFor({state:'visible'});
+ assert.equal(await page.locator('#nutritionValueKcal').textContent(),'—');
+ assert.equal(await page.locator('#nutritionHomePhoto').getAttribute('src'),'./foodscan-images/bowl.webp');
+ assert.equal(await page.locator('#nutritionHomeCaption').textContent(),'Beispielbild');
+ await page.locator('header [data-df43-settings]').click();
+ await page.locator('#widgets [data-widget="nutrition"]').uncheck();assert.equal(await nutrition.isVisible(),false);
+ await page.locator('#widgets [data-widget="nutrition"]').check();assert.equal(await nutrition.isVisible(),true);
+ await page.locator('#settings [data-df43-close]').click();
+ for(const design of ['glass','editorial','midnight']){
+   await page.locator('header [data-df43-settings]').click();await page.locator('#designSelect').selectOption(design);await page.locator('#settings [data-df43-close]').click();
+   for(const width of [360,393,820,1440]){
+     await page.setViewportSize({width,height:873});
+     const box=await nutrition.boundingBox();assert.ok(box&&box.x>=-1&&box.x+box.width<=width+1,'Nutrition home card overflow '+design+' '+width);
+     assert.equal(await nutrition.locator('.nutrition-ring').count(),3);
+   }
+   await page.setViewportSize({width:393,height:873});
+   await page.locator('#nutritionHomeOpen').click();await page.locator('#foodScanPage').waitFor();
+   assert.equal(await page.evaluate(()=>location.hash),'#food-scan');
+   const styles=await page.locator('#foodScanPage').evaluate(el=>({card:getComputedStyle(el.querySelector('#fsOverview')).backgroundColor,surface:getComputedStyle(el).getPropertyValue('--fs-surface').trim(),ink:getComputedStyle(el).getPropertyValue('--fs-text').trim()}));
+   assert.ok(styles.surface&&styles.ink,'Missing theme tokens '+design);
+   if(design==='editorial')assert.equal(styles.surface,'#fff');if(design==='midnight')assert.ok(styles.surface.includes('gradient')||styles.surface.includes('#'));
+   await page.locator('#fsBack').click();await nutrition.waitFor({state:'visible'});
+ }
+ await page.locator('header [data-df43-settings]').click();await page.locator('#designSelect').selectOption('editorial');await page.locator('#settings [data-df43-close]').click();
+ console.log('Nutrition home widget: empty state, toggle, all three themes, full Food Scan navigation, four responsive widths passed.');
  // V49: Food Scan is a separate responsive page; photos are never persisted.
- await page.locator('#foodScanNav').click();
+ await page.locator('#nutritionHomeOpen').click();
  await page.locator('#foodScanPage').waitFor({state:'visible'});
  assert.equal(await page.evaluate(()=>location.hash),'#food-scan');
  assert.equal(await page.locator('#dashboard').isVisible(),false);
@@ -181,6 +208,10 @@ try {
  await page.locator('#fsEditor button[type=submit]').click();
  await page.locator('#fsEntries').getByText('Synthetic Food Scan bowl').waitFor();
  assert.equal(await page.locator('#fsTotal').innerText(),'620 kcal');
+ assert.equal(await page.locator('#nutritionValueKcal').textContent(),'620 kcal');
+ assert.equal(await page.locator('#nutritionValueProtein').textContent(),'42 g');
+ assert.equal(await page.locator('#nutritionValueCarbs').textContent(),'65 g');
+ assert.equal(await page.locator('#nutritionHomePhoto').getAttribute('src'),null);
  await page.reload();await page.locator('#fsEntries').getByText('Synthetic Food Scan bowl').waitFor();
  await page.locator('#fsGalleryInput').setInputFiles({name:'synthetic-food.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==','base64')});
  await page.locator('#fsPhoto').waitFor({state:'visible'});
@@ -194,7 +225,15 @@ try {
  await page.locator('#fsEntries').getByText('Synthetic corrected bowl').waitFor();
  await page.locator('#fsEntries').getByText('Löschen',{exact:true}).click();
  assert.equal(await page.locator('#fsTotal').innerText(),'0 kcal');
-
+ assert.equal(await page.locator('#nutritionValueKcal').textContent(),'—');
+ // Compatible existing symbol image, not a stored user photo.
+ await page.locator('#fsManual').click();await page.locator('#fsName').fill('Penne mit Tomatensauce');await page.locator('#fsEditKcal').fill('430');await page.locator('#fsEditor button[type=submit]').click();
+ assert.equal(await page.locator('#nutritionHomePhoto').getAttribute('src'),'./foodscan-images/pasta.webp');
+ assert.equal(await page.locator('#nutritionHomeCaption').textContent(),'KI-Symbolbild');
+ assert.equal(await page.locator('#nutritionValueKcal').textContent(),'430 kcal');
+ await page.locator('#fsEntries').getByText('Löschen',{exact:true}).click();
+ assert.equal(await page.locator('#nutritionValueKcal').textContent(),'—');
+ 
  // V55: single-page dashboard, quick entry actions and the two new meal categories.
  assert.equal(await page.locator('#fsOverview').isVisible(),true);
  assert.equal(await page.locator('#fsScanCard').isVisible(),true);
@@ -283,6 +322,7 @@ try {
  await meal.locator('input[name="protein"]').fill('42.5');
  await meal.locator('form button[type="submit"]').click();
  assert.equal(await page.locator('#fsTotal').innerText(),'2.520,5 kcal');
+ assert.equal(await page.locator('#nutritionValueKcal').textContent(),'2.520,5 kcal');
  assert.equal(await page.locator('#fsHistoryChart .fs-point-hit').last().getAttribute('data-value'),'2520.5');
  assert.equal(await page.evaluate(()=>JSON.parse(window.dayflowWorkspace.storage.getItem('df:food-scan-v1')).find(x=>x.id==='history-8').protein),42.5);
  await page.locator('#fsEntries .fs-entry').filter({hasText:'Synthetic history 9'}).getByText('Löschen',{exact:true}).click();
@@ -297,6 +337,7 @@ try {
  await tab('finance').click();
  await wealthTile.waitFor({state:'visible'});
  assert.equal(await page.locator('#foodScanPage').isVisible(),false);
+ assert.equal(await nutrition.isVisible(),false);
  console.log('V49 Food Scan responsive navigation, manual entry, persistence, edit, delete, and discarded photo passed.');
 
  // V45: a complete entry persists before clearing; incomplete/failed saves stay editable.
