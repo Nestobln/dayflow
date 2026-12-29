@@ -97,6 +97,46 @@ try {
  await page.locator('#noteDelete').click();
  await page.locator('#notePlanBack').click();
  assert.equal(await page.locator('#notePlanPreview .plan-note-card').filter({hasText:noteFixture}).count(),0);
+ // Compact note wall: optional title, hidden category, all pages, touch swipe and page controls.
+ await page.evaluate(()=>{for(let i=1;i<=8;i++)window.dayflowAssistantNote({title:'Notiz Raster '+i,text:'Synthetischer Inhalt '+i,category:'Arbeit',pin:i===1});window.dayflowAssistantNote({title:'',text:'Synthetischer Text ohne Titel',category:'Privat',pin:false})});
+ const noteWall=page.locator('#notePlanPreview'),notePages=noteWall.locator('.plan-note-page'),noteDots=page.locator('#notePlanDots .plan-page-dot');
+ assert.equal(await notePages.count(),3);
+ assert.equal(await noteWall.locator('.plan-note-card').count(),9);
+ assert.equal(await notePages.first().locator('.plan-note-card').count(),4);
+ assert.equal(await notePages.nth(1).locator('.plan-note-card').count(),4);
+ assert.equal(await notePages.nth(2).locator('.plan-note-card').count(),1);
+ assert.equal(await notePages.first().locator('.plan-note-card').first().getAttribute('data-pinned'),'true');
+ assert.equal(await noteWall.locator('.plan-note-pin').count(),1);
+ const untitled=noteWall.locator('.plan-note-card').filter({hasText:'Synthetischer Text ohne Titel'});
+ assert.equal(await untitled.locator('strong').count(),0);
+ assert.equal(await untitled.innerText(),'Synthetischer Text ohne Titel');
+ assert.equal(await noteWall.locator('.plan-note-card small').count(),0);
+ assert(!/Ohne Titel|Privat|Arbeit/.test(await noteWall.innerText()));
+ const notePageAt=async i=>{await page.waitForFunction(i=>{const p=document.getElementById('notePlanPreview'),d=document.querySelectorAll('#notePlanDots button');return d[i]?.getAttribute('aria-current')==='true'&&Math.abs(p.scrollLeft-(p.children[i].offsetLeft-p.children[0].offsetLeft))<3},i)};
+ await noteDots.nth(2).click();await notePageAt(2);
+ await noteWall.focus();await noteWall.press('ArrowLeft');await notePageAt(1);
+ await noteWall.press('Home');await notePageAt(0);
+ // A real horizontal Chromium touch gesture must move the native scroll-snap carousel.
+ await noteWall.scrollIntoViewIfNeeded();const bounds=await noteWall.boundingBox(),cdp=await context.newCDPSession(page);
+ await cdp.send('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:1});
+ const sx=Math.round(bounds.x+bounds.width*.84),ex=Math.round(bounds.x+bounds.width*.12),sy=Math.round(bounds.y+bounds.height*.3);
+ await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:sx,y:sy}]});
+ for(let n=1;n<=10;n++){await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:Math.round(sx+(ex-sx)*n/10),y:sy}]});await page.waitForTimeout(22)}
+ await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await notePageAt(1);
+ await cdp.send('Emulation.setTouchEmulationEnabled',{enabled:false});await cdp.detach();
+ await noteDots.first().click();await notePageAt(0);
+ const originalDesign=await page.evaluate(()=>document.body.dataset.design);
+ for(const design of ['glass','editorial','midnight']){
+   await page.evaluate(d=>document.body.dataset.design=d,design);
+   for(const width of [360,393,820,1440]){
+     await page.setViewportSize({width,height:873});
+     const dimensions=await notePages.evaluateAll(els=>els.map(e=>({w:e.getBoundingClientRect().width,h:e.getBoundingClientRect().height,cols:getComputedStyle(e).gridTemplateColumns.split(' ').length})));
+     assert.equal(dimensions.length,3);assert.ok(dimensions.every(x=>x.cols===2&&Math.abs(x.h-dimensions[0].h)<1&&Math.abs(x.w-dimensions[0].w)<1),'Note pages have equal dimensions and two columns '+design+' '+width);
+     assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'Notes page overflow '+design+' '+width);
+   }
+ }
+ await page.evaluate(d=>document.body.dataset.design=d,originalDesign);await page.setViewportSize({width:393,height:873});
+ console.log('Compact note wall: 2×2 pages, 9 notes, titleless notes, no categories, pinned first, real touch swipe, dots, keyboard, three designs and four widths passed.');
  await tab('services').click();
  assert.equal(await planNotes.isVisible(),false);
  assert.equal(await page.locator('#df40AreaLinks button').filter({hasText:/^Notiz(archiv|en)$/}).count(),0);
