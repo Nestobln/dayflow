@@ -1,32 +1,35 @@
-/* DAYFLOW V50: select an original AI illustration locally. No network service, upload or per-scan image generation. */
+/* DAYFLOW: conservative local AI illustration fallback. No network or per-scan costs. */
 (()=>{
 'use strict';
+const normalize=value=>String(value||'').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/ß/g,'ss').replace(/[-–—]/g,' ').replace(/\s+/g,' ').trim();
+// Match the actual illustration, not a broad food category or single ingredient.
 const rules=[
- ['pizza','Pizza',/pizza|fladenpizza|pinsa|calzone/],
- ['sushi','Sushi',/sushi|maki|nigiri|sashimi/],
- ['burger','Burger',/burger|cheeseburger|hamburger/],
- ['falafel','Falafel / Hummus',/falafel|hummus/],
- ['curry','Currygericht',/curry|masala|korma|dal\b|dahl|biryani/],
- ['pasta','Nudelgericht',/pasta|nudel|spaghetti|penne|linguine|tagliatelle|lasagne|rigatoni|ravioli|tortellini|gnocchi|macaroni|makaroni|carbonara/],
- ['salad','Salat',/salat|salad|tabbouleh|taboule/],
- ['stew','Suppe / Eintopf',/suppe|soup|eintopf|stew|gulasch|chili con carne|chili sin carne|ramen|minestrone/],
- ['sandwich','Sandwich / belegtes Brot',/sandwich|belegtes?\s*(brot|brotchen|baguette)|toastie|panini|club sandwich|wrap|doner|kebab|burrito/],
- ['yogurt','Joghurt / Frühstücksbowl',/joghurt|yogurt|yoghurt|skyr|quark|muesli|musli|porridge|haferflocken|oatmeal|granola/],
- ['eggs','Eiergericht',/ruhrei|spiegelei|omelett|omelet|scrambled eggs|shakshuka|eierspeise/],
- ['pastry','Gebäck',/croissant|geback|brioche|plunder|zimtschnecke|pain au chocolat/],
- ['dessert','Dessert / Kuchen',/dessert|kuchen|torte|cake|brownie|muffin|tiramisu|pudding|schokoladenkuchen/],
- ['coffee','Kaffeegetränk',/cappuccino|coffee|kaffee|latte macchiato|flat white|espresso/],
- ['fish','Fischgericht',/fisch|lachs|salmon|forelle|thunfisch|tuna|kabeljau|dorsch|seelachs|fischfilet|dorade|barsch|garnelen|shrimp|prawns|scampi/],
- ['steak','Fleischgericht',/steak|rind|beef|schwein|pork|schnitzel|kotelett|braten|rostbraten|filet mignon|frikadelle|hackbraten|meatball/],
- ['bowl','Bowl / Geflügelgericht',/bowl|hahnchen|huhn|chicken|geflugel|pute|turkey|reisgericht|reis mit gemuse|reispfanne|pok[eé]/],
- ['fruit','Obst / Nüsse',/obst|fruit|frucht|apfel|banana|banane|beere|nuss|nusse|nussen|mandeln|trauben|kiwi|aprikose|orange|melone/]
+ ['pizza','Pizza Margherita',/^pizza margherita$/],
+ ['pasta','Penne mit Tomatensauce',/^penne mit tomaten(sauce|sosse)( und parmesan)?$/],
+ ['bowl','Hähnchen mit Reis und Avocado',/^hahnchen mit reis und avocado$/],
+ ['salad','Kichererbsen-Gemüsesalat',/^(kichererbsen gemusesalat|gemusesalat mit kichererbsen)$/],
+ ['stew','Rindereintopf mit Kartoffeln und Möhren',/^rind(er)?eintopf mit kartoffeln und (mohren|karotten)$/],
+ ['yogurt','Joghurt mit Beeren und Haferflocken',/^joghurt mit beeren und haferflocken$/],
+ ['fish','Lachsfilet mit Reis und Gemüse',/^lachs(filet)? mit reis und gemuse$/],
+ ['steak','Rindersteak mit Kartoffeln und Spargel',/^rind(er)?steak mit kartoffeln und spargel$/],
+ ['fruit','Obstteller mit Nüssen',/^obstteller mit nussen$/],
+ ['burger','Cheeseburger mit Pommes',/^cheeseburger mit pommes$/],
+ ['sandwich','Club-Sandwich mit Pute und Bacon',/^club sandwich mit pute und (bacon|speck)$/],
+ ['eggs','Rührei mit Toast',/^ruhrei mit toast$/],
+ ['curry','Gemüsecurry mit Kichererbsen und Reis',/^gemusecurry mit kichererbsen und reis$/],
+ ['sushi','Gemischte Sushi-Platte',/^gemischte sushi platte$/],
+ ['falafel','Falafel mit Hummus, Brot und Salat',/^falafel mit hummus,? brot und salat$/],
+ ['dessert','Schokoladentorte mit Beeren',/^schokoladentorte mit beeren$/],
+ ['coffee','Cappuccino',/^cappuccino$/],
+ ['pastry','Croissant mit Obst',/^croissant mit obst$/]
 ];
-const normalize=value=>String(value||'').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/ß/g,'ss');
-function select(name,notes){
- const dish=normalize(name),ingredients=normalize(notes);
- // A dish name is more reliable than an ingredient. A named salad with chicken stays a salad.
- const match=rules.find(([, ,pattern])=>pattern.test(dish))||rules.find(([, ,pattern])=>pattern.test(ingredients));
- return match ? Object.freeze({id:match[0],label:match[1],src:'./foodscan-images/'+match[0]+'.webp'}) : null;
+function select(name,...details){
+ const dish=normalize(name);
+ const match=rules.find(([, ,pattern])=>pattern.test(dish));
+ // Additional descriptions must independently identify the same pictured meal.
+ // Do not guess missing ingredients or override a contradictory description.
+ if(!match||details.some(value=>{const detail=normalize(value);return detail&&!match[2].test(detail)}))return null;
+ return Object.freeze({id:match[0],label:match[1],src:'./foodscan-images/'+match[0]+'.webp'});
 }
 window.dayflowFoodSymbol=select;
 })();
