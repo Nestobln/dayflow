@@ -39,3 +39,18 @@ do $$ declare i int; rows jsonb:='[{"date":"2026-01-01","steps":123}]';begin
 end $$;
 reset role;
 select 'Health RPC quota and device authorization passed' as result;
+
+-- V51: the optional image generator has a hard daily shared cap, reset in UTC.
+do $$ begin
+ if has_function_privilege('anon','public.dayflow_food_image_limit()','EXECUTE') or has_function_privilege('authenticated','public.dayflow_food_image_limit()','EXECUTE') then raise exception 'Image quota RPC exposed';end if;
+ if not has_function_privilege('service_role','public.dayflow_food_image_limit()','EXECUTE') then raise exception 'Food-image quota not callable by service role';end if;
+end $$;
+set role service_role;
+do $$ declare i int;begin
+ for i in 1..20 loop if not public.dayflow_food_image_limit() then raise exception 'Premature image quota denial';end if;end loop;
+ if public.dayflow_food_image_limit() then raise exception 'Image daily cap exceeded';end if;
+ update dayflow_security.api_limits set bucket=bucket-interval '1 day' where endpoint='food-image-global-daily';
+ if not public.dayflow_food_image_limit() then raise exception 'Image UTC daily cap did not reset';end if;
+end $$;
+reset role;
+select 'Food image global daily quota, rollover and grants passed' as result;

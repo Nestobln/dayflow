@@ -35,5 +35,24 @@ end;
 $$;
 revoke all on function public.dayflow_rate_limit(uuid,text) from public,anon,authenticated;
 grant execute on function public.dayflow_rate_limit(uuid,text) to service_role;
+-- V51: a global, UTC-day cap for the optional Cloudflare Workers AI image feature.
+-- Reuses the existing RLS-protected quota table; no new user data or tables.
+create or replace function public.dayflow_food_image_limit()
+returns boolean language plpgsql security invoker set search_path='' as $$
+declare bucket_start timestamptz; accepted integer;
+begin
+  bucket_start := pg_catalog.date_trunc('day',pg_catalog.now(),'UTC');
+  insert into dayflow_security.api_limits as l(subject,endpoint,bucket,hits)
+  values('00000000-0000-0000-0000-000000000000'::uuid,'food-image-global-daily',bucket_start,1)
+  on conflict(subject,endpoint) do update set
+    bucket=excluded.bucket,
+    hits=case when l.bucket<excluded.bucket then 1 else l.hits+1 end
+  where l.bucket<excluded.bucket or (l.bucket=excluded.bucket and l.hits<20)
+  returning hits into accepted;
+  return accepted is not null;
+end;
+$$;
+revoke all on function public.dayflow_food_image_limit() from public,anon,authenticated;
+grant execute on function public.dayflow_food_image_limit() to service_role;
 commit;
 -- Only one row per user/endpoint; no minute-by-minute history.
