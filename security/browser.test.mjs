@@ -63,6 +63,47 @@ try {
  assert.equal(await page.evaluate(()=>window.dayflowWealthLatest().amount),54321);
  console.log('V48 finance-only wealth: normal, expanded, editing, other tabs and voice navigation passed.');
 
+ // Planning notes: direct access, preview, editor, persistence, route and responsive layout.
+ await tab('plan').click();
+ const planNotes=page.locator('#notePlanSection'),noteFixture='Planung Testnotiz';
+ await planNotes.waitFor({state:'visible'});
+ assert.equal(await page.locator('#df40AreaLinks button').filter({hasText:/^Notizen$/}).count(),1);
+ assert.equal(await page.locator('#notePlanPreview .plan-note-card').count(),0);
+ await page.locator('#notePlanQuick').click();
+ await page.locator('#notesPage').waitFor({state:'visible'});
+ assert.equal(await tab('plan').getAttribute('aria-current'),'page');
+ await page.locator('#noteTitle').fill(noteFixture);
+ await page.locator('#noteBody').fill('Synthetische Notiz für den Planungstest');
+ await page.locator('#notePlanBack').click();
+ await planNotes.waitFor({state:'visible'});
+ assert.equal(await page.evaluate(()=>location.hash),'#planung');
+ assert.equal(await page.locator('#notePlanPreview .plan-note-card').filter({hasText:noteFixture}).count(),1);
+ for(const width of [360,393,820,1440]){
+   await page.setViewportSize({width,height:873});
+   const box=await planNotes.boundingBox();
+   assert.ok(box&&box.x>=-1&&box.x+box.width<=width+1,'Planning notes overflow '+width);
+ }
+ await page.setViewportSize({width:393,height:873});
+ await page.locator('#notePlanPreview .plan-note-card').filter({hasText:noteFixture}).click();
+ await page.locator('#noteEditor').waitFor({state:'visible'});
+ assert.equal(await page.locator('#noteTitle').inputValue(),noteFixture);
+ await page.locator('#notePlanBack').click();
+ await page.reload();await planNotes.waitFor({state:'visible'});
+ assert.equal(await page.locator('#notePlanPreview .plan-note-card').filter({hasText:noteFixture}).count(),1);
+ await page.locator('#notePlanAll').click();
+ await page.locator('#notesPage').waitFor({state:'visible'});
+ assert.equal(await tab('plan').getAttribute('aria-current'),'page');
+ await page.locator('#noteCards .note-card').filter({hasText:noteFixture}).click();
+ await page.locator('#noteDelete').click();
+ await page.locator('#notePlanBack').click();
+ assert.equal(await page.locator('#notePlanPreview .plan-note-card').filter({hasText:noteFixture}).count(),0);
+ await tab('services').click();
+ assert.equal(await planNotes.isVisible(),false);
+ assert.equal(await page.locator('#df40AreaLinks button').filter({hasText:/^Notiz(archiv|en)$/}).count(),0);
+ await tab('finance').click();
+ assert.equal(await planNotes.isVisible(),false);
+ console.log('Planning notes: direct new note, editor, persistence, archive, removal from services, and four viewport widths passed.');
+
  // Food diary home widget: empty data, native layout controls, navigation, illustration and design switching.
  const nutrition=page.locator('#dashboard > [data-key="nutrition"]');
  assert.equal(await nutrition.isVisible(),false);await tab('home').click();await nutrition.waitFor({state:'visible'});
