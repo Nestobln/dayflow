@@ -397,8 +397,39 @@ try {
  assert.equal(await sp.evaluate(()=>window.dayflowWorkspace.owner),A);
  assert.equal(await sp.evaluate(()=>window.dayflowWealthLatest().amount),54321);
  assert.equal(await sp.evaluate(()=>window.dayflowWorkspace.dbName('dayflow-ticket-wallet')),'dayflow-ticket-wallet');
+ // Midnight Crystal: real controls, reversible theme selection, persisted per account.
+ const openDesign=()=>sp.locator('header [data-df43-settings]').click();
+ await openDesign();
+ await sp.locator('[data-design-choice="midnight"]').click();
+ assert.equal(await sp.locator('#designSelect').inputValue(),'midnight');
+ assert.equal(await sp.locator('[data-design-choice="midnight"]').getAttribute('aria-pressed'),'true');
+ assert.equal(await sp.locator('body').getAttribute('data-design'),'midnight');
+ await sp.locator('#settings [data-df43-close]').click();
+ assert.equal(await sp.locator('#theme').isVisible(),false);
+ const material=await sp.locator('#dashboard [data-key="brief"]').evaluate(el=>({bg:getComputedStyle(el).backgroundImage,shadow:getComputedStyle(el).boxShadow}));
+ assert.match(material.bg,/gradient/);assert.match(material.shadow,/inset/);
+ for(const width of [360,393,820,1440]){
+   await sp.setViewportSize({width,height:873});
+   for(const selector of ['#df40Nav','#dashboard [data-key="brief"]']){
+     const box=await sp.locator(selector).boundingBox();assert.ok(box&&box.x>=-1&&box.x+box.width<=width+1,'Midnight Crystal overflow '+selector+' '+width);
+   }
+ }
+ await sp.setViewportSize({width:393,height:873});
+ await sp.reload();await sp.locator('main').waitFor({state:'visible'});
+ assert.equal(await sp.locator('body').getAttribute('data-design'),'midnight');
+ await openDesign();
+ for(const design of ['glass','editorial','midnight']){
+   await sp.locator('#designSelect').selectOption(design);
+   assert.equal(await sp.locator('body').getAttribute('data-design'),design);
+   assert.equal(await sp.locator('[data-design-choice="'+design+'"]').getAttribute('aria-pressed'),'true');
+ }
+ await sp.locator('#settings [data-df43-close]').click();
+ assert.equal(await sp.evaluate(()=>window.dayflowWealthLatest().amount),54321);
+ console.log('Midnight Crystal: reversible persisted selection, crystal material, four viewport widths, preserved wealth passed.');
+
  await sp.goto(origin+'/fixture.html');await sp.evaluate(B=>localStorage.setItem('df46:workspace-owner',B),B);await sp.goto(origin+'/index.html');await sp.locator('main').waitFor({state:'visible'});
  assert.equal(await sp.evaluate(()=>window.dayflowWorkspace.owner),B);
+ assert.notEqual(await sp.locator('body').getAttribute('data-design'),'midnight');
  assert.equal(await sp.evaluate(()=>window.dayflowWealthLatest()),null);
  assert.ok(!(await sp.evaluate(()=>window.dayflowWorkspace.storage.getItem('df:notes')||'')).includes('Private fixture A'));
  assert.notEqual(await sp.evaluate(()=>window.dayflowWorkspace.dbName('dayflow-ticket-wallet')),'dayflow-ticket-wallet');
@@ -406,6 +437,7 @@ try {
  assert.equal(await sp.evaluate(()=>window.dayflowWealthLatest().amount),10);
  await sp.goto(origin+'/fixture.html');await sp.evaluate(A=>localStorage.setItem('df46:workspace-owner',A),A);await sp.goto(origin+'/index.html');await sp.locator('main').waitFor({state:'visible'});
  assert.equal(await sp.evaluate(()=>window.dayflowWealthLatest().amount),54321);
+ assert.equal(await sp.locator('body').getAttribute('data-design'),'midnight');
  await sp.goto(origin+'/fixture.html');await sp.evaluate(()=>localStorage.setItem('df46:workspace-owner','guest'));await sp.goto(origin+'/index.html');await sp.locator('main').waitFor({state:'visible'});
  assert.equal(await sp.evaluate(()=>window.dayflowWealthLatest()),null);
  assert.equal(await sp.locator('#df43Gate').count(),0);
