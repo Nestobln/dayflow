@@ -88,5 +88,37 @@ Deno.test({name:"V49 actual Food Scan endpoint requires authentication, MFA, quo
    reset();const result=await h(post(token("aal2"),{action:"photo",image:"/9j/AAAAAA==",allowCloud:true}));assertEquals(result.status,200);assertEquals(result.headers.get("Cache-Control"),"no-store");
    const value=await result.json();assertEquals(value.kcal,620);assertEquals(value.image,undefined);assertEquals(value.photo,undefined);
  } finally{globalThis.fetch=fixtureFetch;}
+ // V51: missing Free confirmation fails closed; only text reaches Cloudflare.
+ const imageBody={action:"generate-image",allowCloud:true,allowImage:true,dish:"Penne al pomodoro",description:"Penne, Tomaten, Basilikum"};
+ const cfEnv={DAYFLOW_CF_ACCOUNT_ID:"0123456789abcdef0123456789abcdef",DAYFLOW_CF_AI_TOKEN:"fixture-workers-ai-token-only",DAYFLOW_CF_FREE_CONFIRMED:"true"};
+ for(const k of Object.keys(cfEnv))Deno.env.delete(k);
+ reset();assertEquals((await h(post(token("aal2"),imageBody))).status,503);assertEquals(externalCalls,0);assertEquals(quotaCalls,0);
+ for(const [k,v] of Object.entries(cfEnv))Deno.env.set(k,v);
+ let imageQuota=true,imageQuotaError=false,cfError=false,cfCalls=0,imageQuotaCalls=0;
+ const jpeg="/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAAMAAwDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAX/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAABQb/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwC6AnTz/9k=";
+ globalThis.fetch=async(input,init)=>{
+   const req=new Request(input,init),u=new URL(req.url);
+   if(u.pathname==="/rest/v1/rpc/dayflow_food_image_limit"){imageQuotaCalls++;return imageQuotaError?json({message:"fixture failure"},500):json(imageQuota)}
+   if(u.hostname==="api.cloudflare.com"){
+     cfCalls++;
+     assertEquals(u.pathname,"/client/v4/accounts/"+cfEnv.DAYFLOW_CF_ACCOUNT_ID+"/ai/run/@cf/black-forest-labs/flux-1-schnell");
+     assertEquals(req.headers.get("authorization"),"Bearer "+cfEnv.DAYFLOW_CF_AI_TOKEN);
+     const body=await req.json();assertEquals(Object.keys(body).sort(),["prompt","seed","steps"]);assertEquals(body.steps,4);
+     assert(body.prompt.includes("Penne al pomodoro")&&body.prompt.includes("Tomaten, Basilikum"));assert(!body.prompt.includes("/9j/AAAAAA=="));assert(typeof body.seed==="number");
+     return cfError?json({success:false,errors:[{code:3036}]},429):json({success:true,result:{image:jpeg}});
+   }
+   return fixtureFetch(input,init);
+ };
+ try{
+   reset();assertEquals((await h(post(undefined,imageBody))).status,401);assertEquals(cfCalls,0);
+   reset();assertEquals((await h(post(token("aal1"),imageBody))).status,403);assertEquals(cfCalls,0);
+   reset();assertEquals((await h(post(token("aal2"),{...imageBody,allowImage:false}))).status,403);assertEquals(cfCalls,0);
+   reset();assertEquals((await h(post(token("aal2"),{...imageBody,image:"/9j/AAAAAA=="}))).status,400);assertEquals(cfCalls,0);assertEquals(imageQuotaCalls,0);
+   reset();quota=false;assertEquals((await h(post(token("aal2"),imageBody))).status,429);assertEquals(imageQuotaCalls,0);
+   reset();imageQuota=false;assertEquals((await h(post(token("aal2"),imageBody))).status,429);assertEquals(cfCalls,0);
+   imageQuota=true;imageQuotaError=true;assertEquals((await h(post(token("aal2"),imageBody))).status,503);assertEquals(cfCalls,0);imageQuotaError=false;
+   cfError=true;assertEquals((await h(post(token("aal2"),imageBody))).status,429);assertEquals(cfCalls,1);cfError=false;
+   const pic=await h(post(token("aal2"),imageBody));assertEquals(pic.status,200);assertEquals(pic.headers.get("Content-Type"),"image/jpeg");assertEquals(pic.headers.get("Cache-Control"),"no-store");assertEquals(new Uint8Array(await pic.arrayBuffer()),Uint8Array.from(atob(jpeg),c=>c.charCodeAt(0)));assertEquals(cfCalls,2);
+ }finally{globalThis.fetch=fixtureFetch;for(const k of Object.keys(cfEnv))Deno.env.delete(k)}
 }});
 globalThis.addEventListener("unload",()=>{globalThis.fetch=originalFetch;Object.defineProperty(Deno,"serve",{configurable:true,value:originalServe})});
