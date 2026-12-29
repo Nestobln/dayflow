@@ -176,6 +176,60 @@ try {
  await page.locator('#fsEntries').getByText('Synthetic corrected bowl').waitFor();
  await page.locator('#fsEntries').getByText('Löschen',{exact:true}).click();
  assert.equal(await page.locator('#fsTotal').innerText(),'0 kcal');
+
+ // V52: exact logged-day history, gaps, older entries, selectable nutrient and DGE line.
+ await page.evaluate(()=>{
+  const ws=window.dayflowWorkspace;ws.guard(ws.owner);
+  const day=n=>{const d=new Date();d.setDate(d.getDate()+n);return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')};
+  const rows=[[-90,725],[-34,1456],[-8,1032],[-6,2150],[-5,1870],[-4,2105],[-3,2260],[-1,1925],[0,2340],[0,120]].map(([n,kcal],i)=>({id:'history-'+i,date:day(n),name:'Synthetic history '+i,grams:400,meal:'Mittagessen',source:'Manuell',notes:'',kcal,protein:42,carbs:65,fat:21}));
+  ws.storage.setItem('df:food-scan-v1',JSON.stringify(rows));
+ });
+ await page.reload();await page.locator('#fsHistory').waitFor();
+ const historyPoints=page.locator('#fsHistoryChart .fs-point-hit');
+ assert.equal(await historyPoints.count(),7);
+ assert.equal(await historyPoints.last().getAttribute('data-value'),'2460');
+ assert.equal(await historyPoints.nth(4).getAttribute('data-value'),'');
+ assert.equal(await page.locator('#fsHistoryAvg').innerText(),'2.128,3 kcal');
+ assert.equal(await page.locator('#fsDgeLine').getAttribute('data-value'),'2300');
+ assert.equal(await page.locator('#fsPointValue').innerText(),'2.460 kcal');
+ assert.equal(await page.locator('#fsReferenceCaption').innerText(),'DGE-Referenz · Beispiel');
+ for(const width of [360,393,820,1440]){
+  await page.setViewportSize({width,height:873});
+  await page.locator('#fsHistory').scrollIntoViewIfNeeded();
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'V52 no page overflow '+width);
+ }
+ await page.setViewportSize({width:393,height:873});
+ await historyPoints.nth(4).evaluate(el=>el.dispatchEvent(new MouseEvent('click',{bubbles:true})));
+ assert.equal(await page.locator('#fsPointValue').innerText(),'—');
+ await page.locator('[data-range="30"]').click();
+ assert.equal(await historyPoints.count(),30);
+ await page.locator('#fsHistoryPrev').click();
+ assert((await page.locator('#fsHistoryList').innerText()).includes('1.456 kcal'));
+ await page.locator('[data-range="all"]').click();
+ assert((await page.locator('#fsHistoryList').innerText()).includes('725 kcal'));
+ await page.locator('[data-metric="protein"]').click();
+ assert.equal(await page.locator('#fsDgeLine').getAttribute('data-value'),'57');
+ await page.locator('#fsRefToggle').click();
+ assert.equal(await page.locator('#fsDgeLine').count(),0);
+ await page.locator('#fsDgeSettings summary').click();
+ await page.locator('#fsDgePal').selectOption('1.6');
+ await page.locator('#fsDgeWeight').fill('75');
+ await page.locator('#fsDgeForm button[type=submit]').click();
+ assert.equal(await page.locator('#fsDgeLine').getAttribute('data-value'),'60');
+ await page.locator('[data-metric="kcal"]').click();
+ assert.equal(await page.locator('#fsDgeLine').getAttribute('data-value'),'2700');
+ await page.locator('[data-range="custom"]').click();
+ await page.locator('#fsRangeFrom').fill('2026-01-01');
+ await page.locator('#fsRangeTo').fill('2026-01-03');
+ await page.locator('#fsApplyRange').click();
+ assert.equal(await historyPoints.count(),3);
+ assert.equal(await page.locator('#fsHistoryBounds').innerText(),'01.01.2026 – 03.01.2026');
+ await page.reload();await page.locator('#fsHistory').waitFor();
+ assert.equal(await page.locator('#fsDgeLine').getAttribute('data-value'),'2700');
+ assert.equal(await page.locator('#fsTotal').innerText(),'2.460 kcal');
+ await page.evaluate(()=>{const ws=window.dayflowWorkspace;ws.guard(ws.owner);ws.storage.removeItem('df:food-scan-v1');ws.storage.removeItem('df:food-scan-reference-v1')});
+ console.log('V52 exact values, unlogged-day gaps, 7/30/all/custom, older data, nutrient selector, DGE reference, persistence, and four viewport widths passed.');
+
  await tab('finance').click();
  await wealthTile.waitFor({state:'visible'});
  assert.equal(await page.locator('#foodScanPage').isVisible(),false);
