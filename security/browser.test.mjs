@@ -63,6 +63,44 @@ try {
  assert.equal(await page.evaluate(()=>window.dayflowWealthLatest().amount),54321);
  console.log('V48 finance-only wealth: normal, expanded, editing, other tabs and voice navigation passed.');
 
+ // V49: Food Scan is a separate responsive page; photos are never persisted.
+ await page.locator('#foodScanNav').click();
+ await page.locator('#foodScanPage').waitFor({state:'visible'});
+ assert.equal(await page.evaluate(()=>location.hash),'#food-scan');
+ assert.equal(await page.locator('#dashboard').isVisible(),false);
+ for(const width of [360,393,820,1440]){
+   await page.setViewportSize({width,height:873});
+   const box=await page.locator('#foodScanPage').boundingBox();
+   assert.ok(box&&box.x>=0&&box.x+box.width<=width+1,'Food Scan page overflows viewport '+width);
+ }
+ await page.setViewportSize({width:393,height:873});
+ await page.locator('#fsManual').click();
+ await page.locator('#fsName').fill('Synthetic Food Scan bowl');
+ await page.locator('#fsEditKcal').fill('620');
+ await page.locator('#fsEditProtein').fill('42');
+ await page.locator('#fsEditCarbs').fill('65');
+ await page.locator('#fsEditFat').fill('21');
+ await page.locator('#fsEditor button[type=submit]').click();
+ await page.locator('#fsEntries').getByText('Synthetic Food Scan bowl').waitFor();
+ assert.equal(await page.locator('#fsTotal').innerText(),'620 kcal');
+ await page.reload();await page.locator('#fsEntries').getByText('Synthetic Food Scan bowl').waitFor();
+ await page.locator('#fsGalleryInput').setInputFiles({name:'synthetic-food.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==','base64')});
+ await page.locator('#fsPhoto').waitFor({state:'visible'});
+ await page.locator('#fsDiscard').click();
+ assert.equal(await page.locator('#fsPhoto').getAttribute('src'),null);
+ assert.equal(await page.locator('#fsGalleryInput').inputValue(),'');
+ assert.equal(await page.evaluate(()=>{const a=JSON.parse(window.dayflowWorkspace.storage.getItem('df:food-scan-v1'));return a.some(entry=>Object.keys(entry).some(k=>/image|photo/i.test(k))) }),false);
+ await page.locator('#fsEntries').getByText('Bearbeiten').click();
+ await page.locator('#fsName').fill('Synthetic corrected bowl');
+ await page.locator('#fsEditor button[type=submit]').click();
+ await page.locator('#fsEntries').getByText('Synthetic corrected bowl').waitFor();
+ await page.locator('#fsEntries').getByText('Löschen',{exact:true}).click();
+ assert.equal(await page.locator('#fsTotal').innerText(),'0 kcal');
+ await tab('finance').click();
+ await wealthTile.waitFor({state:'visible'});
+ assert.equal(await page.locator('#foodScanPage').isVisible(),false);
+ console.log('V49 Food Scan responsive navigation, manual entry, persistence, edit, delete, and discarded photo passed.');
+
  // V45: a complete entry persists before clearing; incomplete/failed saves stay editable.
  const fields=['trade','dkb','oskar','cash'],field=k=>page.locator('#wealthAccount-'+k);
  const openEntry=async()=>{await page.evaluate(()=>{document.getElementById('wealthEntryPanel').open=true});await field('trade').waitFor({state:'visible'})};
