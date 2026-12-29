@@ -136,6 +136,40 @@ try {
    }
  }
  await page.evaluate(d=>document.body.dataset.design=d,originalDesign);await page.setViewportSize({width:393,height:873});
+ // A blank, unpinned draft remains in the archive but cannot crowd out real notes in the widget.
+ await page.evaluate(()=>window.dayflowAssistantNote({title:'',text:'',category:'Privat',pin:false}));
+ assert.equal(await noteWall.locator('.plan-note-card').count(),9);
+ const singleNav=async active=>{
+   await page.waitForFunction(a=>{const legacy=document.getElementById('bottomNav'),nav=document.getElementById('df40Nav'),b=nav.querySelector('[data-area="'+a+'"]');return getComputedStyle(legacy).display==='none'&&legacy.getClientRects().length===0&&getComputedStyle(nav).display==='grid'&&b?.getAttribute('aria-current')==='page'},active);
+   assert.equal(await page.locator('#bottomNav').isVisible(),false);
+   assert.equal(await page.locator('#df40Nav').isVisible(),true);
+   assert.equal(await page.locator('#df40Nav button[aria-current="page"]').count(),1);
+   const v=await page.locator('#df40Nav').evaluate(el=>({bg:getComputedStyle(el).backgroundImage,color:getComputedStyle(el).backgroundColor,b:el.getBoundingClientRect().toJSON(),padding:parseFloat(getComputedStyle(document.querySelector('main')).paddingBottom)}));
+   assert(v.b.x>=0&&v.b.right<=await page.evaluate(()=>innerWidth)+1,'Navigation must remain within viewport');
+   assert(v.padding>v.b.height,'Main needs bottom clearance');
+   assert(v.bg!=='none'||v.color!=='rgba(0, 0, 0, 0)','Navigation must have its own surface');
+ };
+ for(const design of ['glass','editorial','midnight']){
+   await page.evaluate(d=>document.body.dataset.design=d,design);
+   await tab('plan').click();await singleNav('plan');
+   const visuals=await page.locator('#notePlanPreview .plan-note-card').evaluateAll(cards=>cards.slice(0,4).map(el=>({background:getComputedStyle(el).backgroundImage,border:getComputedStyle(el).borderTopColor,radius:getComputedStyle(el).borderRadius})));
+   assert(visuals.every(v=>v.background.startsWith('linear-gradient')&&v.border!=='rgba(0, 0, 0, 0)'&&parseFloat(v.radius)>=12),'Each note shows a colored surface, visible border and rounded edges in '+design);
+   assert.notEqual(visuals[0].background,visuals[1].background,'Separate colored cards '+design);
+   assert((await page.locator('#notePlanQuick').evaluate(el=>getComputedStyle(el).backgroundImage)).startsWith('linear-gradient'),'Colored add button '+design);
+   assert((await page.locator('#notePlanAll').evaluate(el=>getComputedStyle(el).backgroundColor))!=='rgba(0, 0, 0, 0)'||await page.locator('#notePlanAll').evaluate(el=>getComputedStyle(el).backgroundImage)!=='none');
+   await page.locator('#notePlanAll').click();await page.locator('#notesPage').waitFor({state:'visible'});await singleNav('plan');
+   const archiveUntitled=page.locator('#noteCards .note-card').filter({hasText:'Synthetischer Text ohne Titel'});
+   assert.equal(await archiveUntitled.locator('strong').count(),0);
+   assert.equal(await archiveUntitled.locator('.note-excerpt').innerText(),'Synthetischer Text ohne Titel');
+   assert.equal(await page.locator('#noteCards .note-card[aria-label="Leere Notiz"]').count(),1);
+   await tab('news').click();await page.locator('#newsMagazine').waitFor({state:'visible'});await singleNav('news');
+   await tab('plan').click();await page.locator('#df40AreaLinks').getByRole('button',{name:'Aufgaben',exact:true}).click();await page.locator('#todoPage').waitFor({state:'visible'});await singleNav('plan');
+   await tab('plan').click();await page.locator('#df40AreaLinks').getByRole('button',{name:'Tickets',exact:true}).click();await page.locator('#ticketsPage').waitFor({state:'visible'});await singleNav('plan');
+   await tab('services').click();await page.locator('#df40AreaLinks').getByRole('button',{name:'DHL',exact:true}).click();await page.locator('#parcelPage').waitFor({state:'visible'});await singleNav('services');
+   for(const area of ['home','finance','services','foodscan']){await tab(area).click();await singleNav(area)}
+ }
+ await page.evaluate(d=>document.body.dataset.design=d,originalDesign);await tab('plan').click();
+ console.log('Single navigation across all primary and detail routes, opaque note card styling, titleless archive and blank draft protection passed in all three designs.');
  console.log('Compact note wall: 2×2 pages, 9 notes, titleless notes, no categories, pinned first, real touch swipe, dots, keyboard, three designs and four widths passed.');
  await tab('services').click();
  assert.equal(await planNotes.isVisible(),false);
