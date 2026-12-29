@@ -189,6 +189,34 @@ try {
  await page.locator('#fsEntries').getByText('Löschen',{exact:true}).click();
  assert.equal(await page.locator('#fsTotal').innerText(),'0 kcal');
 
+ // V55: single-page dashboard, quick entry actions and the two new meal categories.
+ assert.equal(await page.locator('#fsOverview').isVisible(),true);
+ assert.equal(await page.locator('#fsScanCard').isVisible(),true);
+ await page.locator('#fsDescribeJump').click();
+ assert.equal(await page.locator('#fsTextDetails').getAttribute('open'),'');
+ await page.locator('#fsDescribeJump').click();
+ await page.locator('#fsBarcodeJump').click();
+ assert.equal(await page.locator('#fsBarcodeDetails').getAttribute('open'),'');
+ await page.locator('#fsBarcodeJump').click();
+ for(const category of ['Zwischenessen','Getränke']){
+   await page.locator('#fsManual').click();
+   await page.locator('#fsName').fill('Synthetic '+category);
+   await page.locator('#fsMeal').selectOption(category);
+   await page.locator('#fsEditKcal').fill('100');
+   await page.locator('#fsEditor button[type=submit]').click();
+   await page.locator('#fsEntries').getByRole('heading',{name:category,exact:true}).waitFor();
+ }
+ assert.equal(await page.locator('#fsTotal').innerText(),'200 kcal');
+ await page.reload();
+ await page.locator('#fsEntries').getByRole('heading',{name:'Getränke',exact:true}).waitFor();
+ assert.equal(await page.locator('#fsTotal').innerText(),'200 kcal');
+ assert.equal(await page.locator('#fsHistoryChart .fs-point-hit').last().locator('.fs-point-value').textContent(),'200');
+ // Existing Snack entries are displayed as Zwischenessen without rewriting storage.
+ await page.evaluate(()=>{const ws=window.dayflowWorkspace,a=JSON.parse(ws.storage.getItem('df:food-scan-v1'));a.find(x=>x.meal==='Zwischenessen').meal='Snack';ws.storage.setItem('df:food-scan-v1',JSON.stringify(a));});
+ await page.reload();
+ await page.locator('#fsEntries').getByRole('heading',{name:'Zwischenessen',exact:true}).waitFor();
+ assert.equal(await page.evaluate(()=>JSON.parse(window.dayflowWorkspace.storage.getItem('df:food-scan-v1')).some(x=>x.meal==='Snack')),true);
+
  // V52: exact logged-day history, gaps, older entries, selectable nutrient and DGE line.
  await page.evaluate(()=>{
   const ws=window.dayflowWorkspace;ws.guard(ws.owner);
