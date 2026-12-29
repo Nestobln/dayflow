@@ -456,6 +456,26 @@ try {
  assert.equal(await page.locator('#wealthAccountFilters [data-account="total"]').getAttribute('aria-pressed'),'true');
  assert.equal(await page.locator('#wealthAccountFilters [data-account="total"] small').innerText(),'Gesamt');
  assert.equal(await wp(hist.old).getAttribute('data-value'),'6450.25');
+ // Modern history disclosure: collapsed by default, compact snapshot rows, nested account and editing actions.
+ const historyPanel=page.locator('#wealthV53History'),historySummary=historyPanel.locator(':scope > summary'),historyList=page.locator('#wealthHistoryList');
+ const oldHistoryRow=historyList.locator('.wv53-day[data-id="'+hist.oldId+'"]');
+ assert.equal(await historyPanel.evaluate(el=>el.open),false);
+ assert.equal(await historyList.isVisible(),false);
+ await historySummary.click();await historyList.waitFor({state:'visible'});
+ assert.match(await page.locator('#wealthHistoryCount').innerText(),/Eintr/);
+ assert.equal(await oldHistoryRow.evaluate(el=>el.open),false);
+ assert.match(await oldHistoryRow.locator(':scope > summary').innerText(),/6.450,25/);
+ assert.equal(await oldHistoryRow.getByRole('button',{name:'Anzeigen',exact:true}).isVisible(),false);
+ await oldHistoryRow.locator(':scope > summary').click();
+ await oldHistoryRow.getByRole('button',{name:'Anzeigen',exact:true}).waitFor({state:'visible'});
+ await oldHistoryRow.locator('.wv53-accounts > summary').click();
+ assert.equal(await oldHistoryRow.locator('.wv53-detail-row').first().isVisible(),true);
+ await oldHistoryRow.getByRole('button',{name:'Anzeigen',exact:true}).click();
+ assert.match(await page.locator('#wealthValue').innerText(),/6.450,25/);
+ assert.equal(await oldHistoryRow.evaluate(el=>el.open),true);
+ assert.equal(await oldHistoryRow.locator('.wv53-accounts').evaluate(el=>el.open),true);
+ await historySummary.click();assert.equal(await historyList.isVisible(),false);
+ await historySummary.click();assert.equal(await oldHistoryRow.evaluate(el=>el.open),true);
  await page.locator('#wealthAccountFilters [data-account="trade"]').click();
  assert.equal(await wp(hist.old).getAttribute('data-value'),'1050.25');
  assert.equal(await wp(hist.recent).getAttribute('data-value'),'1450.75');
@@ -466,7 +486,8 @@ try {
  const money=()=>page.locator('#wealthValue').innerText().then(s=>s.replace(/\s/g,' '));
  await wp(hist.old).evaluate(el=>el.dispatchEvent(new MouseEvent('click',{bubbles:true})));
  assert.equal(await money(),'1.050,25 €');
- await page.locator('#wealthEditPoint').click();
+ if(!await oldHistoryRow.evaluate(el=>el.open))await oldHistoryRow.locator(':scope > summary').click();
+ await oldHistoryRow.getByRole('button',{name:'Bearbeiten',exact:true}).click();
  await page.locator('#wealthSingleAmount').fill('1234.56');
  await page.locator('#wealthSingleForm button[type=submit]').click();
  const historicRow=id=>page.evaluate(id=>window.dayflowWealthRows().find(x=>x.id===id),id);
@@ -496,7 +517,13 @@ try {
  await page.locator('#wealthApplyRange').click();
  assert.equal(await page.locator('#wealthChart .wv53-point').count(),1);
  assert.equal(await wp(hist.old).getAttribute('data-value'),'6700');
- for(const width of [360,393,820,1440]){await page.setViewportSize({width,height:873});await wealthTile.scrollIntoViewIfNeeded();assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'Wealth no page overflow '+width);assert(await page.locator('#wealthRange').isVisible());assert(await page.locator('#wealthAccountFilters [data-account="total"]').isVisible())}
+ const wealthDesign=await page.evaluate(()=>document.body.dataset.design);
+ for(const design of ['glass','editorial','midnight']){
+   await page.evaluate(d=>document.body.dataset.design=d,design);
+   for(const width of [360,393,820,1440]){await page.setViewportSize({width,height:873});await wealthTile.scrollIntoViewIfNeeded();assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'Wealth no page overflow '+design+' '+width);assert(await page.locator('#wealthRange').isVisible());assert(await page.locator('#wealthAccountFilters [data-account="total"]').isVisible());assert(await historyList.isVisible());const box=await historySummary.boundingBox();assert(box&&box.x>=-1&&box.x+box.width<=width+1,'History summary overflow '+design+' '+width)}
+ }
+ await page.evaluate(d=>document.body.dataset.design=d,wealthDesign);
+ console.log('History collapses, rows expand, account breakdown and direct edit work, three themes and four widths passed.');
  await page.setViewportSize({width:393,height:873});
  await page.locator('#wealthDeletePoint').click();
  assert.equal(await historicRow(hist.oldId),undefined);
@@ -505,6 +532,8 @@ try {
  assert.equal((await historicRow(hist.recentId)).accounts.trade,1450.75);
  assert.equal(await historicRow(hist.oldId),undefined);
  assert.equal((await saved()).amount,2);
+ assert.equal(await historyPanel.evaluate(el=>el.open),false);
+ assert.equal(await historyList.isVisible(),false);
  console.log('V53 wealth account chart, exact historical amounts, partial account deletion without false totals, single account edit, custom date range, whole snapshot deletion, persistence, four viewport widths passed.');
 
  await page.waitForFunction(()=>!!navigator.serviceWorker.controller,undefined,{timeout:30000});
