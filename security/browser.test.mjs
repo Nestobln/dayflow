@@ -369,14 +369,19 @@ try {
   return {old,recent,oldId:window.dayflowWealthRows().find(x=>x.date===old).id,recentId:window.dayflowWealthRows().find(x=>x.date===recent).id};
  });
  const wp=date=>page.locator('#wealthChart .wv53-point[data-date="'+date+'"]');
+ assert.equal(await page.locator('#df40Periods').count(),0);
+ assert.equal(await page.locator('.wv53-panel #wealthRange').isVisible(),true);
+ assert.equal(await page.locator('.wv53-panel #wealthAllocation #wealthAccountFilters button').count(),5);
+ assert.equal(await page.locator('#wealthAccountFilters [data-account="total"]').getAttribute('aria-pressed'),'true');
+ assert.equal(await page.locator('#wealthAccountFilters [data-account="total"] small').innerText(),'Gesamt');
  assert.equal(await wp(hist.old).getAttribute('data-value'),'6450.25');
  await page.locator('#wealthAccountFilters [data-account="trade"]').click();
  assert.equal(await wp(hist.old).getAttribute('data-value'),'1050.25');
  assert.equal(await wp(hist.recent).getAttribute('data-value'),'1450.75');
- await page.locator('#df40Periods [data-period="30d"]').click();
+ await page.locator('#wealthRange').selectOption('30d');
  assert.equal(await wp(hist.old).count(),0);
  assert.equal(await wp(hist.recent).count(),1);
- await page.locator('#df40Periods [data-period="0"]').click();
+ await page.locator('#wealthRange').selectOption('0');
  const money=()=>page.locator('#wealthValue').innerText().then(s=>s.replace(/\s/g,' '));
  await wp(hist.old).evaluate(el=>el.dispatchEvent(new MouseEvent('click',{bubbles:true})));
  assert.equal(await money(),'1.050,25 €');
@@ -404,13 +409,13 @@ try {
  assert.equal((await historicRow(hist.oldId)).partial,undefined);
  assert.equal((await historicRow(hist.oldId)).amount,6700);
  await page.locator('#wealthAccountFilters [data-account="total"]').click();
- await page.locator('#df40Periods [data-period="custom"]').click();
+ await page.locator('#wealthRange').selectOption('custom');
  await page.locator('#wealthRangeFrom').fill(hist.old);
  await page.locator('#wealthRangeTo').fill(hist.old);
  await page.locator('#wealthApplyRange').click();
  assert.equal(await page.locator('#wealthChart .wv53-point').count(),1);
  assert.equal(await wp(hist.old).getAttribute('data-value'),'6700');
- for(const width of [360,393,820,1440]){await page.setViewportSize({width,height:873});await wealthTile.scrollIntoViewIfNeeded();assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'V53 wealth no page overflow '+width)}
+ for(const width of [360,393,820,1440]){await page.setViewportSize({width,height:873});await wealthTile.scrollIntoViewIfNeeded();assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'Wealth no page overflow '+width);assert(await page.locator('#wealthRange').isVisible());assert(await page.locator('#wealthAccountFilters [data-account="total"]').isVisible())}
  await page.setViewportSize({width:393,height:873});
  await page.locator('#wealthDeletePoint').click();
  assert.equal(await historicRow(hist.oldId),undefined);
