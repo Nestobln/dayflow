@@ -47,4 +47,46 @@ Deno.test({name:"V43 actual private Edge handlers reject unauthenticated, anonym
 Deno.test({name:"V43 public handlers load and reject unexpected HTTP methods without upstream requests",sanitizeOps:false,sanitizeResources:false,fn:async()=>{
  for(const n of ["daily-news","gmx-connectivity"]){reset();const h=await handler(n);assertEquals((await h(post())).status,405);assertEquals(externalCalls,0)}
 }});
+// V49: dependency-free mail parser preserves binary tickets and DHL extraction.
+// These fixtures are synthetic and never access any inbox.
+Deno.test({name:"V49 PostalMime parses binary PDF tickets, rejects corrupt attachments and bounds email resources",sanitizeOps:false,sanitizeResources:false,fn:async()=>{
+ const {parseTicketAttachments}=await import("./edge-candidates/gmx-tickets/index.ts");
+ const bytes=new TextEncoder(),pdf="%PDF-1.7\nsynthetic-ticket\n%%EOF",encoded=btoa(pdf);
+ const mail=["MIME-Version: 1.0","Subject: Test Bahnticket","Content-Type: multipart/mixed; boundary=TEST-MIXED","","--TEST-MIXED","Content-Type: multipart/alternative; boundary=TEST-ALT","","--TEST-ALT","Content-Type: text/plain; charset=UTF-8","","Ein synthetisches Bahnticket","--TEST-ALT","Content-Type: text/html; charset=UTF-8","","<p>Bahnticket</p>","--TEST-ALT--","--TEST-MIXED","Content-Type: application/pdf; name=Ticket.pdf","Content-Disposition: attachment; filename=Ticket.pdf","Content-Transfer-Encoding: base64","",encoded,"--TEST-MIXED","Content-Type: application/pdf; name=invalid.pdf","Content-Disposition: attachment; filename=invalid.pdf","Content-Transfer-Encoding: base64","",btoa("not a PDF"),"--TEST-MIXED--",""].join("\r\n");
+ const {found,size}=await parseTicketAttachments(bytes.encode(mail),"Test Bahnticket");
+ assertEquals(found.length,1);assertEquals(found[0].filename,"Ticket.pdf");assertEquals(found[0].category,"Bahn");assertEquals(found[0].data,encoded);assertEquals(size,pdf.length);
+ let blocked=false;try{await parseTicketAttachments(new Uint8Array(12*1024*1024+1),"Test Ticket")}catch{blocked=true}assert(blocked,"oversize source rejected");
+ blocked=false;try{await parseTicketAttachments(bytes.encode("Subject: "+"X".repeat(256*1024)+"\r\n\r\nBody"),"Test Ticket")}catch{blocked=true}assert(blocked,"oversize headers rejected");
+}});
+Deno.test({name:"V49 PostalMime recognizes DHL parcel numbers in plain text and HTML-only messages",sanitizeOps:false,sanitizeResources:false,fn:async()=>{
+ const {parseParcelEmail}=await import("./edge-candidates/parcel-mail/index.ts");
+ const encoder=new TextEncoder(),received=Date.parse("2026-12-29T12:00:00Z");
+ const plain=["MIME-Version: 1.0","Subject: DHL Sendung unterwegs","Content-Type: text/plain; charset=UTF-8","","Sendungsnummer: 00341234567890123456","Ihre Sendung wurde versandt."].join("\r\n");
+ const a=await parseParcelEmail(encoder.encode(plain),received);assertEquals(a.length,1);assertEquals(a[0].number,"00341234567890123456");assertEquals(a[0].code,"transit");
+ const html=["MIME-Version: 1.0","Subject: DHL Paket","Content-Type: text/html; charset=UTF-8","","<p>Ihre Sendung wurde zugestellt.</p><p>Sendungsnummer: 00341234567890123456</p>"].join("\r\n");
+ const b=await parseParcelEmail(encoder.encode(html),received);assertEquals(b.length,1);assertEquals(b[0].number,"00341234567890123456");assertEquals(b[0].code,"delivered");
+ const c=await parseParcelEmail(encoder.encode("Subject: Not a package\r\n\r\nNo tracking information."),received);assertEquals(c.length,0);
+ let blocked=false;try{await parseParcelEmail(new Uint8Array(3*1024*1024+1),received)}catch{blocked=true}assert(blocked,"oversize source rejected");
+}});
+Deno.test({name:"V49 actual Food Scan endpoint requires authentication, MFA, quota and consent; never returns photo bytes",sanitizeOps:false,sanitizeResources:false,fn:async()=>{
+ captured=undefined;await import("../supabase/functions/dayflow-food-scan/index.ts");
+ assert(captured,"Food Scan handler missing");const h=captured!;
+ reset();assertEquals((await h(post(undefined,{action:"photo",image:"/9j/AAAAAA==",allowCloud:true}))).status,401);
+ reset();assertEquals((await h(post(token("aal1"),{action:"photo",image:"/9j/AAAAAA==",allowCloud:true}))).status,403);assertEquals(quotaCalls,0);
+ reset();quota=false;assertEquals((await h(post(token("aal2"),{action:"photo",image:"/9j/AAAAAA==",allowCloud:true}))).status,429);
+ reset();assertEquals((await h(post(token("aal2"),{action:"photo",image:"/9j/AAAAAA==",allowCloud:false}))).status,403);assertEquals(externalCalls,0);
+ const fixtureFetch=globalThis.fetch;
+ globalThis.fetch=async(input,init)=>{
+   const req=new Request(input,init);
+   if(new URL(req.url).hostname==="generativelanguage.googleapis.com"){
+     const body=await req.json();assertEquals(body.contents[0].parts[1].inlineData.data,"/9j/AAAAAA==");
+     return json({candidates:[{content:{parts:[{text:JSON.stringify({name:"Fixture Bowl",grams:300,kcal:620,protein:42,carbs:65,fat:21})}]}}]});
+   }
+   return fixtureFetch(input,init);
+ };
+ try{
+   reset();const result=await h(post(token("aal2"),{action:"photo",image:"/9j/AAAAAA==",allowCloud:true}));assertEquals(result.status,200);assertEquals(result.headers.get("Cache-Control"),"no-store");
+   const value=await result.json();assertEquals(value.kcal,620);assertEquals(value.image,undefined);assertEquals(value.photo,undefined);
+ } finally{globalThis.fetch=fixtureFetch;}
+}});
 globalThis.addEventListener("unload",()=>{globalThis.fetch=originalFetch;Object.defineProperty(Deno,"serve",{configurable:true,value:originalServe})});
