@@ -227,6 +227,24 @@ try {
  await page.reload();await page.locator('#fsHistory').waitFor();
  assert.equal(await page.locator('#fsDgeLine').getAttribute('data-value'),'2700');
  assert.equal(await page.locator('#fsTotal').innerText(),'2.460 kcal');
+
+ // V53: one nutrition card and per-meal corrections/deletion directly beneath its chart.
+ assert.equal(await page.locator('#fsHistory #fsDayDetails #fsEntries').count(),1);
+ assert.equal(await page.locator('#foodScanPage article.fs-card').count(),2);
+ const meal=page.locator('#fsEntries .fs-entry').filter({hasText:'Synthetic history 8'});
+ await meal.getByText('Nährwerte ändern',{exact:true}).click();
+ await meal.locator('input[name="kcal"]').fill('2400.5');
+ await meal.locator('input[name="protein"]').fill('42.5');
+ await meal.locator('form button[type="submit"]').click();
+ assert.equal(await page.locator('#fsTotal').innerText(),'2.520,5 kcal');
+ assert.equal(await page.locator('#fsHistoryChart .fs-point-hit').last().getAttribute('data-value'),'2520.5');
+ assert.equal(await page.evaluate(()=>JSON.parse(window.dayflowWorkspace.storage.getItem('df:food-scan-v1')).find(x=>x.id==='history-8').protein),42.5);
+ await page.locator('#fsEntries .fs-entry').filter({hasText:'Synthetic history 9'}).getByText('Löschen',{exact:true}).click();
+ assert.equal(await page.locator('#fsTotal').innerText(),'2.400,5 kcal');
+ await page.reload();await page.locator('#fsHistory #fsEntries').waitFor();
+ assert.equal(await page.locator('#fsTotal').innerText(),'2.400,5 kcal');
+ assert.equal(await page.evaluate(()=>JSON.parse(window.dayflowWorkspace.storage.getItem('df:food-scan-v1')).some(x=>x.id==='history-0')),true);
+ console.log('V53 combined nutrition diary, inline per-nutrient update, single meal deletion, recalculation and persistence passed.');
  await page.evaluate(()=>{const ws=window.dayflowWorkspace;ws.guard(ws.owner);ws.storage.removeItem('df:food-scan-v1');ws.storage.removeItem('df:food-scan-reference-v1')});
  console.log('V52 exact values, unlogged-day gaps, 7/30/all/custom, older data, nutrient selector, DGE reference, persistence, and four viewport widths passed.');
 
@@ -254,6 +272,68 @@ try {
  await page.evaluate(()=>{window.dayflowSaveAccounts=window.originalWealthSave;delete window.originalWealthSave;document.getElementById('wealthEntryPanel').open=false});await page.waitForFunction(()=>document.getElementById('wealthAutoStatus').textContent.includes('Eingabefelder geleert'));await openEntry();await assertEmpty();assert.equal((await saved()).amount,2);
  await page.reload();await page.locator('main').waitFor({state:'visible'});await openEntry();await assertEmpty();assert.equal((await saved()).amount,2);
  console.log('V45 wealth: blank new form, retained incomplete and failed input, saved then cleared, history edit, auto-save on close, persistence after reload passed.');
+
+ // V53: real historical snapshots, per-account chart and exact figures, partial-account removal.
+ await page.evaluate(()=>window.dayflowOpenVoiceView('wealth'));await wealthTile.waitFor({state:'visible'});
+ const hist=await page.evaluate(()=>{
+  const day=n=>{const d=new Date();d.setDate(d.getDate()+n);return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')};
+  const old=day(-65),recent=day(-19);window.dayflowSaveAccounts(old,{trade:1050.25,dkb:2000,oskar:3000,cash:400},false);
+  window.dayflowSaveAccounts(recent,{trade:1450.75,dkb:2200,oskar:3100,cash:500},false);
+  return {old,recent,oldId:window.dayflowWealthRows().find(x=>x.date===old).id,recentId:window.dayflowWealthRows().find(x=>x.date===recent).id};
+ });
+ const wp=date=>page.locator('#wealthChart .wv53-point[data-date="'+date+'"]');
+ assert.equal(await wp(hist.old).getAttribute('data-value'),'6450.25');
+ await page.locator('#wealthAccountFilters [data-account="trade"]').click();
+ assert.equal(await wp(hist.old).getAttribute('data-value'),'1050.25');
+ assert.equal(await wp(hist.recent).getAttribute('data-value'),'1450.75');
+ await page.locator('#df40Periods [data-period="30d"]').click();
+ assert.equal(await wp(hist.old).count(),0);
+ assert.equal(await wp(hist.recent).count(),1);
+ await page.locator('#df40Periods [data-period="0"]').click();
+ const money=()=>page.locator('#wealthValue').innerText().then(s=>s.replace(/\s/g,' '));
+ await wp(hist.old).evaluate(el=>el.dispatchEvent(new MouseEvent('click',{bubbles:true})));
+ assert.equal(await money(),'1.050,25 €');
+ await page.locator('#wealthEditPoint').click();
+ await page.locator('#wealthSingleAmount').fill('1234.56');
+ await page.locator('#wealthSingleForm button[type=submit]').click();
+ const historicRow=id=>page.evaluate(id=>window.dayflowWealthRows().find(x=>x.id===id),id);
+ assert.equal((await historicRow(hist.oldId)).accounts.trade,1234.56);
+ assert.equal((await historicRow(hist.oldId)).accounts.dkb,2000);
+ assert.equal((await historicRow(hist.oldId)).amount,6634.56);
+ assert.equal(await wp(hist.old).getAttribute('data-value'),'1234.56');
+ await page.locator('#wealthDeletePoint').click();
+ let afterDelete=await historicRow(hist.oldId);assert.equal(afterDelete.accounts.trade,undefined);assert.equal(afterDelete.accounts.dkb,2000);assert.equal(afterDelete.partial,true);
+ assert.equal(await wp(hist.old).getAttribute('data-value'),'');
+ await page.locator('#wealthAccountFilters [data-account="total"]').click();
+ assert.equal(await wp(hist.old).getAttribute('data-value'),'');
+ assert.equal(await wp(hist.recent).getAttribute('data-value'),'7250.75');
+ await page.locator('#wealthAccountFilters [data-account="dkb"]').click();
+ assert.equal(await wp(hist.old).getAttribute('data-value'),'2000');
+ await page.locator('#wealthAccountFilters [data-account="trade"]').click();
+ await wp(hist.old).evaluate(el=>el.dispatchEvent(new MouseEvent('click',{bubbles:true})));
+ await page.locator('#wealthEditPoint').click();
+ await page.locator('#wealthSingleAmount').fill('1300');
+ await page.locator('#wealthSingleForm button[type=submit]').click();
+ assert.equal((await historicRow(hist.oldId)).partial,undefined);
+ assert.equal((await historicRow(hist.oldId)).amount,6700);
+ await page.locator('#wealthAccountFilters [data-account="total"]').click();
+ await page.locator('#df40Periods [data-period="custom"]').click();
+ await page.locator('#wealthRangeFrom').fill(hist.old);
+ await page.locator('#wealthRangeTo').fill(hist.old);
+ await page.locator('#wealthApplyRange').click();
+ assert.equal(await page.locator('#wealthChart .wv53-point').count(),1);
+ assert.equal(await wp(hist.old).getAttribute('data-value'),'6700');
+ for(const width of [360,393,820,1440]){await page.setViewportSize({width,height:873});await wealthTile.scrollIntoViewIfNeeded();assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'V53 wealth no page overflow '+width)}
+ await page.setViewportSize({width:393,height:873});
+ await page.locator('#wealthDeletePoint').click();
+ assert.equal(await historicRow(hist.oldId),undefined);
+ assert.equal((await historicRow(hist.recentId)).accounts.trade,1450.75);
+ await page.reload();await page.locator('main').waitFor({state:'visible'});await page.evaluate(()=>window.dayflowOpenVoiceView('wealth'));await wealthTile.waitFor({state:'visible'});
+ assert.equal((await historicRow(hist.recentId)).accounts.trade,1450.75);
+ assert.equal(await historicRow(hist.oldId),undefined);
+ assert.equal((await saved()).amount,2);
+ console.log('V53 wealth account chart, exact historical amounts, partial account deletion without false totals, single account edit, custom date range, whole snapshot deletion, persistence, four viewport widths passed.');
+
  await page.waitForFunction(()=>!!navigator.serviceWorker.controller,undefined,{timeout:30000});
  await context.setOffline(true);await page.reload();await page.locator('main').waitFor({state:'visible',timeout:30000});assert.equal(await page.locator('#df43Gate').count(),0);
  assert.deepEqual(errors,[]);
