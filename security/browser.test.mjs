@@ -113,7 +113,13 @@ try {
  await page.locator('#fsGalleryInput').setInputFiles({name:'synthetic-analysed.png',mimeType:'image/png',buffer:Buffer.from(foodPng,'base64')});
  await page.locator('#fsPhoto').waitFor({state:'visible'});
  assert.equal(await page.locator('#fsAiPhoto').isVisible(),false);
+ // V56: photo analysis starts directly from its button, with no inline warning or added dialog.
+ assert.equal(await page.locator('#fsPhotoConfirm p').count(),0);
+ assert.equal(await page.locator('#fsStatus').innerText(),'');
+ await page.evaluate(()=>{window.__foodConfirmOriginal=window.confirm;window.confirm=()=>{throw new Error('Unexpected photo confirmation')}});
  await page.locator('#fsAnalyze').click();
+ await page.locator('#fsAiPhoto').waitFor({state:'visible'});
+ await page.evaluate(()=>{window.confirm=window.__foodConfirmOriginal;delete window.__foodConfirmOriginal});
  await page.locator('#fsAiPhoto').waitFor({state:'visible'});
  await page.waitForFunction(()=>document.getElementById('fsAiPhoto').naturalWidth>0);
  assert.equal(await page.locator('#fsAiPhoto').getAttribute('src'),'./foodscan-images/pizza.webp');
