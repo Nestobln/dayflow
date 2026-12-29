@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { resolve, extname, sep } from 'node:path';
-const root=resolve('dist'),mime={'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.json':'application/json','.webmanifest':'application/manifest+json','.svg':'image/svg+xml'};
+const root=resolve('dist'),mime={'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.json':'application/json','.webmanifest':'application/manifest+json','.svg':'image/svg+xml','.webp':'image/webp'};
 const server=createServer(async(req,res)=>{try{const u=new URL(req.url,'http://localhost');if(u.pathname==='/fixture.html'){res.setHeader('content-type','text/html');res.end('<!doctype html><title>Synthetic fixture</title>');return}const file=resolve(root,'.'+(u.pathname==='/'?'/index.html':u.pathname));if(!file.startsWith(root+sep))throw Error('Path');res.setHeader('content-type',mime[extname(file)]||'application/octet-stream');res.end(await readFile(file))}catch{res.statusCode=404;res.end('Not found')}});
 await new Promise(r=>server.listen(0,'127.0.0.1',r));const origin='http://localhost:'+server.address().port;
 const browser=await chromium.launch({headless:true,args:['--no-sandbox']});
@@ -74,6 +74,46 @@ try {
    assert.ok(box&&box.x>=0&&box.x+box.width<=width+1,'Food Scan page overflows viewport '+width);
  }
  await page.setViewportSize({width:393,height:873});
+ // V50: pre-generated illustrations follow the recognized dish and never reuse original photos.
+ await page.locator('#fsManual').click();
+ await page.locator('#fsName').fill('Penne mit Tomatensauce');
+ await page.locator('#fsAiPhoto').waitFor({state:'visible'});
+ await page.waitForFunction(()=>document.getElementById('fsAiPhoto').naturalWidth>0);
+ assert.equal(await page.locator('#fsAiPhoto').getAttribute('src'),'./foodscan-images/pasta.webp');
+ assert.ok((await page.locator('#fsAiLabel').innerText()).includes('KI-Symbolbild'));
+ await page.locator('#fsName').fill('Hähnchen mit Reis und Avocado');
+ assert.equal(await page.locator('#fsAiPhoto').getAttribute('src'),'./foodscan-images/bowl.webp');
+ await page.locator('#fsName').fill('Unbekanntes Gericht XYZ');
+ assert.equal(await page.locator('#fsAiPhoto').isVisible(),false);
+ await page.locator('#fsCancel').click();
+ // Simulate a successful authenticated image analysis without accessing a real user or remote provider.
+ await page.evaluate(()=>{
+   window.__foodScanOriginalFetch=window.fetch;
+   window.__foodScanOriginalClient=window.dayflowCloudClient;
+   window.dayflowCloudClient={auth:{getSession:async()=>({data:{session:{user:{id:window.dayflowWorkspace.owner},access_token:'synthetic-fixture'}}})}};
+   window.fetch=async (url,options)=>{
+     if(String(url).includes('/functions/v1/dayflow-food-scan')){
+       window.__foodScanMockProof={original:document.getElementById('fsPhoto').getAttribute('src'),input:document.getElementById('fsGalleryInput').value,action:JSON.parse(options.body).action};
+       return new Response(JSON.stringify({name:'Gemüse-Pizza',grams:300,kcal:620,protein:42,carbs:65,fat:21,source:'KI-Schätzung'}),{status:200,headers:{'Content-Type':'application/json'}});
+     }
+     return window.__foodScanOriginalFetch(url,options);
+   };
+ });
+ const foodPng=await page.evaluate(()=>{const canvas=document.createElement('canvas');canvas.width=12;canvas.height=12;canvas.getContext('2d').fillRect(0,0,12,12);return canvas.toDataURL('image/png').split(',')[1]});
+ await page.locator('#fsGalleryInput').setInputFiles({name:'synthetic-analysed.png',mimeType:'image/png',buffer:Buffer.from(foodPng,'base64')});
+ await page.locator('#fsPhoto').waitFor({state:'visible'});
+ assert.equal(await page.locator('#fsAiPhoto').isVisible(),false);
+ await page.locator('#fsAnalyze').click();
+ await page.locator('#fsAiPhoto').waitFor({state:'visible'});
+ await page.waitForFunction(()=>document.getElementById('fsAiPhoto').naturalWidth>0);
+ assert.equal(await page.locator('#fsAiPhoto').getAttribute('src'),'./foodscan-images/pizza.webp');
+ assert.equal(await page.locator('#fsPhoto').getAttribute('src'),null);
+ assert.deepEqual(await page.evaluate(()=>window.__foodScanMockProof),{original:null,input:'',action:'photo'});
+ assert.equal(await page.locator('#fsGalleryInput').inputValue(),'');
+ await page.evaluate(()=>{window.fetch=window.__foodScanOriginalFetch;window.dayflowCloudClient=window.__foodScanOriginalClient;delete window.__foodScanMockProof;delete window.__foodScanOriginalFetch;delete window.__foodScanOriginalClient});
+ await page.locator('#fsCancel').click();
+ assert.equal(await page.locator('#fsAiPhoto').getAttribute('src'),null);
+ console.log('V50 dish-specific local AI illustrations, photo deletion before request, symbol after successful analysis, correction and cancel passed.');
  await page.locator('#fsManual').click();
  await page.locator('#fsName').fill('Synthetic Food Scan bowl');
  await page.locator('#fsEditKcal').fill('620');
