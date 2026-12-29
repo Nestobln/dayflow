@@ -83,6 +83,16 @@ try {
  assert.ok((await page.locator('#fsAiLabel').innerText()).includes('KI-Symbolbild'));
  await page.locator('#fsName').fill('Hähnchen mit Reis und Avocado');
  assert.equal(await page.locator('#fsAiPhoto').getAttribute('src'),'./foodscan-images/bowl.webp');
+ await page.locator('#fsNotes').fill('Ohne Reis, mit Pommes');
+ assert.equal(await page.locator('#fsAiPhoto').isVisible(),false);
+ await page.locator('#fsNotes').fill('');
+ for(const dish of ['Spaghetti Carbonara','Hähnchen mit Pommes','Gemüse-Pizza','Apfel','Thunfisch-Sandwich','Unbekanntes Gericht XYZ']){
+   await page.locator('#fsName').fill(dish);
+   assert.equal(await page.locator('#fsAiPhoto').isVisible(),false,'Unexpected symbol for '+dish);
+ }
+ await page.locator('#fsNotes').fill('Hähnchen');
+ assert.equal(await page.locator('#fsAiPhoto').isVisible(),false);
+ await page.locator('#fsNotes').fill('');
  await page.locator('#fsName').fill('Unbekanntes Gericht XYZ');
  assert.equal(await page.locator('#fsAiPhoto').isVisible(),false);
  await page.locator('#fsCancel').click();
@@ -94,7 +104,7 @@ try {
    window.fetch=async (url,options)=>{
      if(String(url).includes('/functions/v1/dayflow-food-scan')){
        window.__foodScanMockProof={original:document.getElementById('fsPhoto').getAttribute('src'),input:document.getElementById('fsGalleryInput').value,action:JSON.parse(options.body).action};
-       return new Response(JSON.stringify({name:'Gemüse-Pizza',grams:300,kcal:620,protein:42,carbs:65,fat:21,source:'KI-Schätzung'}),{status:200,headers:{'Content-Type':'application/json'}});
+       return new Response(JSON.stringify({name:'Pizza Margherita',grams:300,kcal:620,protein:42,carbs:65,fat:21,source:'KI-Schätzung'}),{status:200,headers:{'Content-Type':'application/json'}});
      }
      return window.__foodScanOriginalFetch(url,options);
    };
@@ -143,11 +153,13 @@ try {
  assert.equal(await page.evaluate(()=>window.__foodImageCalls.length),2);
  // Changing nutrient values must not silently replace the generated dish.
  await page.locator('#fsEditKcal').fill('610');assert.equal(await page.locator('#fsAiPhoto').getAttribute('src'),secondNewImage);
- // A quota response retains nutrition results and the explicitly labeled local fallback.
+ await page.locator('#fsNotes').fill('Ohne Avocado, mit Pommes');
+ assert.equal(await page.locator('#fsAiPhoto').isVisible(),false,'Editing ingredients must invalidate generated image');
+ // A quota response retains nutrition results without showing an incompatible local fallback.
  await scanPicture();
  await page.waitForFunction(()=>document.getElementById('fsImageStatus').textContent.includes('Tageskontingent'));
- assert.equal(await page.locator('#fsAiPhoto').getAttribute('src'),'./foodscan-images/pizza.webp');
- assert.ok((await page.locator('#fsAiLabel').innerText()).includes('KI-Symbolbild'));
+ assert.equal(await page.locator('#fsAiPhoto').isVisible(),false);
+ assert.ok((await page.locator('#fsImageStatus').innerText()).includes('Kein passendes Symbolbild'));
  assert.equal(await page.locator('#fsKcal').innerText(),'620 kcal');
  await page.evaluate(()=>{window.fetch=window.__foodScanOriginalFetch;window.dayflowCloudClient=window.__foodScanOriginalClient;delete window.__foodImageCalls;delete window.__foodScanCount;delete window.__foodScanMockProof;delete window.__foodScanOriginalFetch;delete window.__foodScanOriginalClient});
  console.log('V51 text-only fresh AI image, independent successive dishes, quota fallback, and unchanged nutrients verified.');
