@@ -110,7 +110,47 @@ try {
  assert.equal(await page.locator('#fsPhoto').getAttribute('src'),null);
  assert.deepEqual(await page.evaluate(()=>window.__foodScanMockProof),{original:null,input:'',action:'photo'});
  assert.equal(await page.locator('#fsGalleryInput').inputValue(),'');
- await page.evaluate(()=>{window.fetch=window.__foodScanOriginalFetch;window.dayflowCloudClient=window.__foodScanOriginalClient;delete window.__foodScanMockProof;delete window.__foodScanOriginalFetch;delete window.__foodScanOriginalClient});
+ // V51: a second dish requests a new photo from recognized text only, and the result is in-memory.
+ await page.locator('#fsCancel').click();
+ await page.evaluate(()=>{
+   window.__foodImageCalls=[];
+   window.__foodScanCount=0;
+   window.fetch=async (url,options)=>{
+     if(!String(url).includes('/functions/v1/dayflow-food-scan'))return window.__foodScanOriginalFetch(url,options);
+     const body=JSON.parse(options.body);
+     if(body.action==='generate-image'){
+       window.__foodImageCalls.push({body,original:document.getElementById('fsPhoto').getAttribute('src'),input:document.getElementById('fsGalleryInput').value});
+       if(window.__foodScanCount===3)return new Response(JSON.stringify({error:'Kostenloses Tageskontingent erreicht'}),{status:429,headers:{'Content-Type':'application/json'}});
+       const c=document.createElement('canvas');c.width=12;c.height=12;const ctx=c.getContext('2d');ctx.fillStyle=window.__foodScanCount===1?'green':'orange';ctx.fillRect(0,0,12,12);
+       const bytes=await new Promise(r=>c.toBlob(r,'image/jpeg'));
+       return new Response(bytes,{status:200,headers:{'Content-Type':'image/jpeg'}});
+     }
+     window.__foodScanCount++;
+     const name=window.__foodScanCount===1?'Penne mit Tomaten':window.__foodScanCount===2?'Hähnchen-Bowl':'Gemüse-Pizza';
+     return new Response(JSON.stringify({name,grams:300,kcal:620,protein:42,carbs:65,fat:21,source:'KI-Schätzung',notes:'private fixture notes must not be forwarded',imageDescription:'Sichtbare Zutaten '+name,imageGenerationAvailable:true}),{status:200,headers:{'Content-Type':'application/json'}});
+   };
+ });
+ const scanPicture=async()=>{await page.locator('#fsGalleryInput').setInputFiles({name:'fictional-meal.png',mimeType:'image/png',buffer:Buffer.from(foodPng,'base64')});await page.locator('#fsAnalyze').click()};
+ await scanPicture();
+ await page.waitForFunction(()=>document.getElementById('fsAiLabel').textContent==='KI-Bild · individuell erstellt'&&document.getElementById('fsAiPhoto').naturalWidth===12);
+ const firstNewImage=await page.locator('#fsAiPhoto').getAttribute('src');
+ assert.ok(firstNewImage.startsWith('blob:'));
+ assert.deepEqual(await page.evaluate(()=>window.__foodImageCalls[0]),{body:{action:'generate-image',allowCloud:true,allowImage:true,dish:'Penne mit Tomaten',description:'Sichtbare Zutaten Penne mit Tomaten'},original:null,input:''});
+ assert.equal(await page.locator('#fsPhoto').getAttribute('src'),null);
+ await scanPicture();
+ await page.waitForFunction(()=>document.getElementById('fsAiLabel').textContent==='KI-Bild · individuell erstellt'&&document.getElementById('fsAiPhoto').naturalWidth===12);
+ const secondNewImage=await page.locator('#fsAiPhoto').getAttribute('src');assert.ok(secondNewImage.startsWith('blob:')&&firstNewImage!==secondNewImage);
+ assert.equal(await page.evaluate(()=>window.__foodImageCalls.length),2);
+ // Changing nutrient values must not silently replace the generated dish.
+ await page.locator('#fsEditKcal').fill('610');assert.equal(await page.locator('#fsAiPhoto').getAttribute('src'),secondNewImage);
+ // A quota response retains nutrition results and the explicitly labeled local fallback.
+ await scanPicture();
+ await page.waitForFunction(()=>document.getElementById('fsImageStatus').textContent.includes('Tageskontingent'));
+ assert.equal(await page.locator('#fsAiPhoto').getAttribute('src'),'./foodscan-images/pizza.webp');
+ assert.ok((await page.locator('#fsAiLabel').innerText()).includes('KI-Symbolbild'));
+ assert.equal(await page.locator('#fsKcal').innerText(),'620 kcal');
+ await page.evaluate(()=>{window.fetch=window.__foodScanOriginalFetch;window.dayflowCloudClient=window.__foodScanOriginalClient;delete window.__foodImageCalls;delete window.__foodScanCount;delete window.__foodScanMockProof;delete window.__foodScanOriginalFetch;delete window.__foodScanOriginalClient});
+ console.log('V51 text-only fresh AI image, independent successive dishes, quota fallback, and unchanged nutrients verified.');
  await page.locator('#fsCancel').click();
  assert.equal(await page.locator('#fsAiPhoto').getAttribute('src'),null);
  console.log('V50 dish-specific local AI illustrations, photo deletion before request, symbol after successful analysis, correction and cancel passed.');
